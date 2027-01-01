@@ -1,0 +1,23 @@
+# Keep the build context small and avoid copying things into the image.
+.git
+.github
+node_modules
+**/node_modules
+apps/web/dist
+apps/api/dist
+dev-dist
+**/dev-dist
+shots
+test-results
+*.log
+**/*.log
+.env
+.env.*
+!.env.example
+.claude
+tools
+db
+docs
+BRIEF.md
+README.md
+**/*.tsbuildinfo

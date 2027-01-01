@@ -1,0 +1,429 @@
+@import "tailwindcss";
+
+/* Class-based dark mode: the colour-mode module puts .dark on <html>. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * The brand palette: warm paper and a deep warm ink, with the orange of Nagpur
+ * as the single lead colour. Aqua stays reserved for the Aqua Line, like the
+ * orange line colour. Every accent token below is brand orange — the interface
+ * itself never turns blue.
+ */
+:root {
+  --c-bg: #f5f1e9;
+  --c-surface: #fffdfa;
+  --c-surface-2: #ece5d9;
+  --c-ink: #241a12;
+  /* The deep brand ink, identical in both modes: for image scrims, which must
+     stay dark even when the text ink turns light in dark mode. */
+  --c-ink-deep: #241a12;
+  --c-ink-soft: #57504a;
+  --c-ink-faint: #6b625a;
+  --c-border: #e0d8cb;
+  --c-border-strong: #c4b9a9;
+  --c-accent: #c2410c;
+  --c-accent-strong: #9a3412;
+  --c-accent-soft: #f6e3d4;
+  --c-accent-text: #9a3412;
+  --c-on-accent: #ffffff;
+  --c-focus: #c2410c;
+  --c-success: #14713a;
+  --c-success-soft: #e2f1e6;
+  --c-warning: #a94e07;
+  --c-warning-soft: #f8e9d7;
+  --c-danger: #b91c1c;
+  --c-danger-soft: #f8e2dc;
+  --c-line-orange: #f97316;
+  --c-line-aqua: #06b6d4;
+  --c-water: #a8cbe8;
+  /* The city area on the 2D map: a soft sage so the map reads as a place,
+     not lines floating on paper. */
+  --c-area: #e8e9d6;
+  color-scheme: light;
+}
+
+.dark {
+  --c-bg: #16110d;
+  --c-surface: #1f1913;
+  --c-surface-2: #2a221a;
+  --c-ink: #f2ece2;
+  --c-ink-soft: #b9aea0;
+  --c-ink-faint: #948a7c;
+  --c-border: #372e25;
+  --c-border-strong: #4b4034;
+  --c-accent: #c2410c;
+  --c-accent-strong: #9a3412;
+  --c-accent-soft: #38221a;
+  --c-accent-text: #fb923c;
+  --c-on-accent: #ffffff;
+  --c-focus: #fb923c;
+  --c-success: #4ade80;
+  --c-success-soft: #12291d;
+  --c-warning: #fbbf24;
+  --c-warning-soft: #33270c;
+  --c-danger: #f87171;
+  --c-danger-soft: #3a1a1a;
+  --c-line-orange: #f97316;
+  --c-line-aqua: #06b6d4;
+  --c-water: #2a4d75;
+  --c-area: #1f2519;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-ink: var(--c-ink);
+  --color-ink-deep: var(--c-ink-deep);
+  --color-ink-soft: var(--c-ink-soft);
+  --color-ink-faint: var(--c-ink-faint);
+  --color-border: var(--c-border);
+  --color-border-strong: var(--c-border-strong);
+  --color-accent: var(--c-accent);
+  --color-accent-strong: var(--c-accent-strong);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-accent-text: var(--c-accent-text);
+  --color-on-accent: var(--c-on-accent);
+  --color-success: var(--c-success);
+  --color-success-soft: var(--c-success-soft);
+  --color-warning: var(--c-warning);
+  --color-warning-soft: var(--c-warning-soft);
+  --color-danger: var(--c-danger);
+  --color-danger-soft: var(--c-danger-soft);
+  --color-line-orange: var(--c-line-orange);
+  --color-line-aqua: var(--c-line-aqua);
+  --color-water: var(--c-water);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+}
+
+html {
+  background-color: var(--c-bg);
+}
+
+body {
+  margin: 0;
+  background-color: var(--c-bg);
+  color: var(--c-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Display type: headings carry the brand. Heavy weight, tight tracking, and a
+   slightly condensed feel through negative letter-spacing. */
+.display {
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* Small uppercase labels, like signage in a station. */
+.kicker {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--c-ink-faint);
+}
+
+/* The same label on a dark scrim: faint ink would vanish against the night sky. */
+.kicker-on-dark {
+  color: rgb(255 255 255 / 0.85);
+}
+
+/* Numbers that tick must not jitter. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visible focus everywhere, on both modes. */
+:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+
+/* The landing hero train and any ambient motion stop for reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .ambient-motion {
+    animation: none !important;
+  }
+}
+
+/* The hero scene is 1200 units wide and its train spans x 0..202: the sweep
+   runs from fully off-screen left (-210) to fully off-screen right (1260),
+   so the train is visible for nearly the whole 16s cycle. */
+@keyframes train-run {
+  from {
+    transform: translateX(-210px);
+  }
+  to {
+    transform: translateX(1260px);
+  }
+}
+
+.train-run {
+  animation: train-run 16s linear infinite;
+  /* Promote the train to its own compositor layer: the infinite transform
+     animation then runs without repainting the whole scene SVG every
+     frame. The train keeps moving, but full-page screenshots of the landing
+     page stay fast on low-CPU machines. */
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .train-run {
+    animation: none;
+    transform: translateX(520px);
+  }
+}
+
+/* The phone "More" sheet rises gently from the bottom bar. */
+@keyframes sheet-up {
+  from {
+    transform: translateY(10px);
+    opacity: 0.6;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.sheet-up {
+  animation: sheet-up 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-up {
+    animation: none;
+  }
+}
+
+/* The network strip's train markers slide between their 500 ms updates. */
+.strip-train {
+  transition: transform 0.5s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .strip-train {
+    transition: none;
+  }
+}
+
+/* Keyboard focus ring for SVG map stations and trains. */
+.station:focus-visible,
+.train:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 2px;
+}
+
+/* Pulse ring around a station while a train is stopped there. */
+@keyframes arrival-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.arrival-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: arrival-pulse 1.8s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrival-pulse {
+    animation: none;
+    opacity: 0.85;
+  }
+}
+
+/* Passenger flow streams: the dash pattern travels along the path, showing the
+   direction of travel. The offset animates by exactly one dash period (6 + 6 = 12),
+   so the loop is seamless. Only the offset moves, which the compositor handles
+   without re-layout. The Pause button on the flow page stops the streams; under
+   reduced motion they stay readable as static dashed lines. */
+@keyframes flow-stream {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.flow-stream {
+  stroke-dasharray: 6 6;
+  animation: flow-stream 1.6s linear infinite;
+  will-change: stroke-dashoffset;
+}
+.flow-paused .flow-stream {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-stream {
+    animation: none;
+  }
+}
+
+/* A freshly bought ticket rises in with a short spring-like overshoot. */
+@keyframes ticket-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ticket-in {
+  animation: ticket-in 0.45s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}
+
+/* The ticket flies from the passenger's hand to the gate reader. */
+@keyframes ticket-tap {
+  0% {
+    opacity: 0;
+    transform: translate(-30px, 26px) rotate(-8deg) scale(0.85);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(90px, -46px) rotate(4deg) scale(1);
+  }
+}
+
+.ticket-tap {
+  animation: ticket-tap 0.55s ease-in both;
+}
+
+/* Refused: the door panels shake and stay closed. */
+@keyframes refuse-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+.refuse-shake {
+  animation: refuse-shake 0.4s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-in,
+  .ticket-tap,
+  .refuse-shake {
+    animation: none;
+  }
+}
+
+/* Recharts theming — tokens follow the active colour mode.
+   Tick labels render as <text class="recharts-text recharts-cartesian-axis-tick-value">
+   inside <g class="recharts-cartesian-axis-tick-label">, so the value class is the
+   reliable hook (the plain `text` rule never matched). */
+.recharts-cartesian-axis-tick-value {
+  fill: var(--c-ink-faint);
+  font-size: 11px;
+}
+.recharts-cartesian-grid line {
+  stroke: var(--c-border);
+}
+.recharts-default-tooltip {
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  color: var(--c-ink);
+  font-size: 12px;
+}
+/* Ticket QR pattern: uqr renders an SVG without width/height attributes, so it
+   fills its fixed-size container here. */
+.ticket-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.recharts-tooltip-label {
+  color: var(--c-ink-soft);
+}
+
+/* Skip link: off-screen until focused, then a pill at the top-left. */
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 0.5rem;
+  z-index: 60;
+  transform: translateY(-300%);
+  border-radius: 0.5rem;
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+/* Day slider on the flow page: the default browser range control draws a white
+   track that clashes with the dark theme, so the track and thumb are themed. */
+.day-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--c-surface-2);
+}
+.day-slider:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 4px;
+}
+.day-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  width: 18px;
+  border-radius: 9999px;
+  background: var(--c-accent);
+  border: 2px solid var(--c-bg);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  cursor: pointer;
+}
+.day-slider::-moz-range-thumb {
+  height: 18px;
+  width: 18px;
+  border-radius: 9999px;
+  background: var(--c-accent);
+  border: 2px solid var(--c-bg);
+  cursor: pointer;
+}
+.day-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--c-surface-2);
+}

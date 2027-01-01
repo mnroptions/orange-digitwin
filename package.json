@@ -1,0 +1,35 @@
+{
+  "name": "nagpur-twin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p packages/shared && tsc -p apps/api && tsc -p apps/web",
+    "build": "node apps/web/build.mjs && node apps/api/build.mjs",
+    "test": "vitest run",
+    "db:migrate": "node apps/api/ensure-build.mjs && node apps/api/dist/db/migrate.js",
+    "db:seed": "node apps/api/ensure-build.mjs && node apps/api/dist/db/seed.js",
+    "start": "node apps/api/ensure-build.mjs && node apps/api/dist/server.js",
+    "sim": "node apps/api/ensure-build.mjs && node apps/api/dist/sim/index.js",
+    "demo:reset": "node apps/api/ensure-build.mjs && node apps/api/dist/db/reset.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.19.5",
+    "tsx": "4.23.18",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "glob": "15.0.20",
+    "minimatch": "11.0.31",
+    "esbuild": "0.28.2"
+  }
+}

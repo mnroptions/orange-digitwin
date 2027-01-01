@@ -1,0 +1,185 @@
+# Orange DigiTwin — full stack: TimescaleDB database, one-shot migration/seed,
+# the web/API app, the train simulator, and (profile "tools") backup/restore helpers.
+
+x-app-build: &app-build
+  context: .
+  dockerfile: Dockerfile
+
+services:
+  db:
+    image: timescale/timescaledb-ha:pg18
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    # The image's entrypoint (chown/gosu as root before dropping to postgres) needs these;
+    # the app itself runs without them.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FSETID
+      - SETGID
+      - SETUID
+    environment:
+      POSTGRES_USER: twin
+      POSTGRES_DB: twin
+      # The password never appears in this file: docker compose interpolates it from .env
+      # (created by scripts/start.sh), and a missing .env stops compose with this message.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - run scripts/start.sh or copy .env.example to .env}
+      TIMESCALEDB_TELEMETRY: "off"
+    volumes:
+      - pgdata:/home/postgres/pgdata
+      - ./db/init/020-timescaledb-version.sh:/docker-entrypoint-initdb.d/020-timescaledb-version.sh:ro
+    healthcheck:
+      # TCP-based on purpose: during first start the entrypoint runs init scripts on a
+      # temporary server that accepts unix-socket connections only; a socket check
+      # would report healthy before the init scripts (extension pin) have run.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U twin -d twin"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+
+  migrate:
+    build: *app-build
+    restart: "no"
+    init: true
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - run scripts/start.sh or copy .env.example to .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-c", "node apps/api/dist/db/migrate.js && node apps/api/dist/db/seed.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  app:
+    build: *app-build
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:${APP_PORT:-8470}:8080"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - run scripts/start.sh or copy .env.example to .env}
+      PORT: "8080"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # No curl in the image; node 24 has a built-in fetch.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  sim:
+    build: *app-build
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - run scripts/start.sh or copy .env.example to .env}
+      SIM_INTERVAL_MS: ${SIM_INTERVAL_MS:-10000}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["node", "apps/api/dist/sim/index.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  backup:
+    image: timescale/timescaledb-ha:pg18
+    profiles: ["tools"]
+    restart: "no"
+    init: true
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The backups volume is new and belongs to root when first created, so this service runs as root.
+    user: root
+    environment:
+      PGHOST: db
+      PGUSER: twin
+      PGDATABASE: twin
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - run scripts/start.sh or copy .env.example to .env}
+    volumes:
+      # Mounted outside /scripts: the image's /scripts folder is mode 0750 owned by
+      # postgres, and this container runs as root without DAC_OVERRIDE, so it could not
+      # read a file mounted there.
+      - ./scripts/backup.sh:/twin/backup.sh:ro
+      - backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["bash", "/twin/backup.sh"]
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  restore:
+    image: timescale/timescaledb-ha:pg18
+    profiles: ["tools"]
+    restart: "no"
+    init: true
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Same reason as backup: the backups volume is root-owned when new.
+    user: root
+    environment:
+      PGHOST: db
+      PGUSER: twin
+      PGDATABASE: twin
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - run scripts/start.sh or copy .env.example to .env}
+    volumes:
+      - ./scripts/restore.sh:/twin/restore.sh:ro
+      - backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["bash", "/twin/restore.sh"]
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+volumes:
+  pgdata:
+  backups:
