@@ -30,6 +30,13 @@ export function formatIndiaDateTime(at: string | number | Date): string {
   return `${ist.getUTCDate()} ${MONTHS[ist.getUTCMonth()]}, ${formatIndiaTime(d)}`
 }
 
+/** The label formatter for chart axes: 'time' → `09:40`, 'date' → `31 Dec`, 'datetime' → `31 Dec, 09:40`. */
+export function formatDateTimeLabel(kind: 'time' | 'date' | 'datetime'): (at: string | number | Date) => string {
+  if (kind === 'date') return formatIndiaDate
+  if (kind === 'datetime') return formatIndiaDateTime
+  return formatIndiaTime
+}
+
 /** The instant of `minute` (0–1439, India minutes) of the India day `anchor` lies in. */
 export function instantAtIndiaMinute(anchor: Date, minute: number): Date {
   return new Date(startOfIndiaDay(anchor).getTime() + minute * 60_000)

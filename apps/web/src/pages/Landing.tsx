@@ -1,9 +1,13 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Fragment, Suspense, lazy, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { getSites, getStations, trainsAt } from '@twin/shared'
+import { Bell, Landmark, Radar, Shield, TrainFront, Users, type LucideIcon } from 'lucide-react'
+import { getLines, getSites, getStations, trainsAt } from '@twin/shared'
 import { Logo } from '../components/Logo'
 import { CityScene, phaseForHour } from '../components/CityScene'
+import { DepartureBoard } from '../components/DepartureBoard'
+import { SeeItRunning } from '../components/demo/SeeItRunning'
+import { Reveal } from '../components/ui/Reveal'
 import { SimBadge } from '../components/ui/Badge'
 import { SkipLink } from '../components/layout/SkipLink'
 import { apiFetch, type ApiAlert, type ApiStation } from '../lib/api'
@@ -43,14 +47,17 @@ const roles = [
   {
     title: 'Passenger',
     text: 'Watch both metro lines and the sensors of the city, buy tickets with a wallet and pass the gate.',
+    Icon: Users,
   },
   {
     title: 'Operator',
     text: 'Everything a passenger sees, plus alerts with limits, gate control and revenue on every ticket.',
+    Icon: Bell,
   },
   {
     title: 'Super admin',
     text: 'Everything, plus accounts, roles, the audit log and the demo reset.',
+    Icon: Shield,
   },
 ]
 
@@ -124,28 +131,46 @@ function LiveNumbers({ now, replaying }: { now: Date; replaying: boolean }) {
   const passengers = stationsQ.data?.stations.reduce((sum, s) => sum + (s.passengers ?? 0), 0)
   const openAlerts = alertsQ.data?.alerts.length ?? null
 
-  const stats: { label: string; value: string }[] =
+  const stats: { label: string; value: string; Icon: LucideIcon }[] =
     user === null
       ? [
-          { label: 'Trains running', value: String(trains) },
-          { label: 'Stations on both lines', value: String(getStations().length) },
-          { label: 'Sensor sites across the city', value: String(getSites().length) },
+          { label: 'Trains running', value: String(trains), Icon: TrainFront },
+          { label: 'Stations', value: String(getStations().length), Icon: Landmark },
+          { label: 'Sensor sites', value: String(getSites().length), Icon: Radar },
         ]
       : [
-          { label: 'Trains running', value: String(trains) },
-          { label: 'Passengers in stations', value: passengers != null ? fmtNumber(passengers) : '—' },
-          { label: 'Open alerts', value: openAlerts != null ? String(openAlerts) : '—' },
+          { label: 'Trains running', value: String(trains), Icon: TrainFront },
+          { label: 'Passengers', value: passengers != null ? fmtNumber(passengers) : '—', Icon: Users },
+          { label: 'Open alerts', value: openAlerts != null ? String(openAlerts) : '—', Icon: Bell },
         ]
 
   return (
     <section aria-label="Live numbers" className="border-b border-border bg-surface">
-      <div className="mx-auto max-w-6xl px-4 py-5">
-        <dl className="grid grid-cols-3 gap-4 sm:gap-6">
-          {stats.map((stat) => (
-            <div key={stat.label}>
-              <dd className="display text-2xl tabular-nums sm:text-3xl">{stat.value}</dd>
-              <dt className="kicker mt-1">{stat.label}</dt>
-            </div>
+      <div className="mx-auto max-w-6xl px-4 py-4">
+        {/* dt and dd sit as direct children of the dl — the description-list shape every
+            reading of the rule accepts — and the row flow lays the three items out:
+            values on the top row, labels below, a divider between the columns. */}
+        <dl className="grid grid-cols-3 gap-x-3 sm:gap-x-4">
+          {stats.map(({ label, value, Icon }, i) => (
+            <Fragment key={label}>
+              <dt
+                className={
+                  'order-2 min-w-0 truncate pb-0.5 text-[11px] leading-tight text-ink-soft sm:text-xs' +
+                  (i > 0 ? ' border-l border-border pl-3 sm:pl-4' : '')
+                }
+              >
+                {label}
+              </dt>
+              <dd
+                className={
+                  'order-1 flex min-w-0 items-center gap-2' +
+                  (i > 0 ? ' border-l border-border pl-3 sm:pl-4' : '')
+                }
+              >
+                <Icon className="h-4 w-4 shrink-0 text-accent sm:h-5 sm:w-5" aria-hidden="true" />
+                <span className="display truncate text-xl tabular-nums sm:text-2xl">{value}</span>
+              </dd>
+            </Fragment>
           ))}
         </dl>
         {user === null && (
@@ -166,20 +191,19 @@ export function Landing() {
     <div className="flex min-h-screen flex-col bg-bg text-ink">
       <SkipLink />
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <div className="flex items-center gap-2">
+        {/* One row, even on phones: logo and name left, Sign in right. The data-source
+            badge lives in the hero chip row below instead. */}
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
             <Logo size={28} />
-            <span className="text-base font-semibold tracking-tight sm:text-lg">Orange DigiTwin</span>
+            <span className="truncate text-base font-semibold tracking-tight sm:text-lg">Orange DigiTwin</span>
           </div>
-          <div className="flex items-center gap-3">
-            <SimBadge />
-            <Link
-              to="/login"
-              className="rounded-lg bg-accent px-4 py-3 text-sm font-medium text-on-accent transition-colors hover:bg-accent-strong"
-            >
-              Sign in
-            </Link>
-          </div>
+          <Link
+            to="/login"
+            className="shrink-0 rounded-lg bg-accent px-4 py-3 text-sm font-medium text-on-accent transition-colors hover:bg-accent-strong"
+          >
+            Sign in
+          </Link>
         </div>
       </header>
       <main id="main" tabIndex={-1} className="flex-1">
@@ -187,18 +211,38 @@ export function Landing() {
         <section className="relative isolate min-h-[100svh] overflow-hidden" aria-label="Nagpur">
           <CityScene phase={phaseForHour(indiaMinuteOfDay(now) / 60)} />
           {/* Top scrim: darkens the sky behind the title for contrast while the city
-              below keeps its full colour. */}
+              below keeps its full colour. Neutral slate, never brown, so the sky
+              keeps its own hue underneath. */}
           <div
             className="absolute inset-0"
             aria-hidden="true"
-            style={{ background: 'linear-gradient(to bottom, rgba(36,26,18,0.78) 0%, rgba(36,26,18,0.38) 22%, rgba(36,26,18,0) 46%)' }}
+            style={{ background: 'linear-gradient(to bottom, rgba(13,20,36,0.78) 0%, rgba(13,20,36,0.38) 22%, rgba(13,20,36,0) 46%)' }}
           />
           <div className="relative mx-auto flex min-h-[100svh] max-w-6xl flex-col px-4 pt-6 md:pt-8">
+            {/* Birds drift across the empty top-right sky — away from the heading text. */}
+            <div aria-hidden="true" className="pointer-events-none absolute right-6 top-24 hidden md:block">
+              <svg
+                width="124"
+                height="44"
+                viewBox="0 0 124 44"
+                fill="none"
+                stroke="rgba(255,255,255,0.75)"
+                strokeWidth="2"
+                strokeLinecap="round"
+              >
+                <g className="bird-drift">
+                  <path d="M10 12q6 -7 12 0q6 -7 12 0" />
+                  <path d="M56 30q5 -6 10 0q5 -6 10 0" />
+                  <path d="M90 8q4 -5 8 0q4 -5 8 0" />
+                </g>
+              </svg>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
+              <SimBadge />
               {clock.label() ? (
                 <span className="rounded-full bg-surface/90 px-3 py-1 text-xs font-semibold text-ink">{clock.label()}</span>
               ) : null}
-              {clock.mode === 'live' && clock.closedNow ? (
+              {!clock.replaying && clock.closedNow ? (
                 <button
                   type="button"
                   onClick={clock.goReplay}
@@ -207,7 +251,7 @@ export function Landing() {
                   Show 09:00
                 </button>
               ) : null}
-              {clock.mode !== 'live' ? (
+              {clock.replaying ? (
                 <button
                   type="button"
                   onClick={clock.goLive}
@@ -241,32 +285,90 @@ export function Landing() {
             </div>
           </div>
         </section>
-        <LiveNumbers now={now} replaying={clock.mode !== 'live'} />
-        <section className="mx-auto max-w-6xl px-4 py-10">
-          <h2 className="display text-2xl">What you can do</h2>
+        <LiveNumbers now={now} replaying={clock.replaying} />
+        <SeeItRunning />
+        <section aria-label="What you can do" className="mx-auto max-w-6xl px-4 py-10">
+          <Reveal>
+            <h2 className="display text-2xl">What you can do</h2>
+            <p className="mt-1 text-sm text-ink-soft">
+              Three demo roles open different doors of the same control room; inside, the city moves on its own clock.
+            </p>
+          </Reveal>
+          <Reveal>
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
-            {roles.map((role) => (
-              <div key={role.title} className="rounded-xl border border-border bg-surface p-4">
-                <h3 className="font-semibold text-accent-text">{role.title}</h3>
-                <p className="mt-1 text-sm text-ink-soft">{role.text}</p>
+            {roles.map(({ title, text, Icon }) => (
+              <div key={title} className="rounded-xl border border-border bg-surface p-4">
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <h3 className="mt-2 font-semibold text-accent-text">{title}</h3>
+                <p className="mt-1 text-sm text-ink-soft">{text}</p>
               </div>
             ))}
           </div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-3">
-            {features.map((feature) => (
-              <div key={feature.title} className="rounded-xl border border-border bg-surface p-4">
-                <div className="text-accent">{feature.icon}</div>
-                <h3 className="mt-2 font-semibold">{feature.title}</h3>
-                <p className="mt-1 text-sm text-ink-soft">{feature.text}</p>
-              </div>
-            ))}
+          </Reveal>
+          <Reveal>
+          <div className="mt-4 rounded-xl border border-border bg-surface">
+            <div className="grid divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              {features.map((feature) => (
+                <div key={feature.title} className="p-4 sm:p-5">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                    {feature.icon}
+                  </span>
+                  <h3 className="mt-2 font-semibold">{feature.title}</h3>
+                  <p className="mt-1 text-sm text-ink-soft">{feature.text}</p>
+                </div>
+              ))}
+            </div>
           </div>
+          </Reveal>
         </section>
-        <section id="map" className="mx-auto max-w-2xl px-4 pb-12">
-          <h2 className="display text-2xl">Both lines at a glance</h2>
-          <div className="mt-4 rounded-xl border border-border bg-surface p-4">
-            <MiniMapCard />
+        <section id="map" aria-label="City map" className="mx-auto max-w-6xl px-4 pb-12">
+          <Reveal>
+            <h2 className="display text-2xl">Both lines at a glance</h2>
+          </Reveal>
+          <Reveal>
+          <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="rounded-xl border border-border bg-surface p-4">
+              <MiniMapCard />
+            </div>
+            <div className="flex flex-col gap-4">
+              <DepartureBoard now={now} className="lg:flex-1" />
+              <div className="rounded-xl border border-border bg-surface p-4">
+                <h3 className="text-sm font-semibold text-ink">The city on two lines</h3>
+                <ul className="mt-2 divide-y divide-border text-sm">
+                  {getLines().map((line) => (
+                    <li key={line.id} className="flex items-center justify-between gap-2 py-2">
+                      <span className="flex min-w-0 items-center gap-2 text-ink-soft">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: line.color }}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{line.name}</span>
+                      </span>
+                      <span className="tnum shrink-0 text-ink">
+                        {line.lengthKm.toFixed(1)} km · {line.stations.length} stations
+                      </span>
+                    </li>
+                  ))}
+                  <li className="flex items-center justify-between gap-2 py-2">
+                    <span className="text-ink-soft">Interchange</span>
+                    <span className="shrink-0 text-ink">Sitabuldi</span>
+                  </li>
+                  <li className="flex items-center justify-between gap-2 py-2">
+                    <span className="text-ink-soft">Service</span>
+                    <span className="tnum shrink-0 text-ink">06:00–22:00 · every 10 min</span>
+                  </li>
+                  <li className="flex items-center justify-between gap-2 py-2">
+                    <span className="text-ink-soft">Sensor sites</span>
+                    <span className="tnum shrink-0 text-ink">{getSites().length}</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
           </div>
+          </Reveal>
           <p className="mt-3 text-center text-xs text-ink-faint">
             <a
               href="https://www.openstreetmap.org/copyright"
@@ -279,7 +381,10 @@ export function Landing() {
         </section>
       </main>
       <footer className="border-t border-border px-4 py-4 text-center text-sm text-ink-faint">
-        Simulation. Not an official service of Maha Metro or the city.
+        <Link to="/architecture" className="underline decoration-border-strong hover:text-ink">
+          Architecture
+        </Link>{' '}
+        · Simulation. Not an official service of Maha Metro or the city.
       </footer>
     </div>
   )

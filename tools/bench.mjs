@@ -81,6 +81,7 @@ const reads = [
   ['GET /api/tickets', (slot) => get('/api/tickets', slot.cookie)],
   ['GET /api/offers', (slot) => get('/api/offers', slot.cookie)],
   ['GET /api/wallet', (slot) => get('/api/wallet', slot.cookie)],
+  ['GET /api/market', (slot) => get('/api/market', slot.cookie)],
   ['GET /api/flow?hours=168', (slot) => get('/api/flow?hours=168', slot.cookie)],
 ]
 for (const [name, fn] of reads) {

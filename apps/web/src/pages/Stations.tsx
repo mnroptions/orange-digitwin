@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
+import { Zap } from 'lucide-react'
 import { getLine, type LineId } from '@twin/shared'
 import { apiFetch, type ApiStation } from '../lib/api'
 import { PageHeader } from '../components/ui/Card'
-import { SimBadge } from '../components/ui/Badge'
 import { LineDot } from '../components/ui/LineBadge'
 import { AsyncSection } from '../components/ui/AsyncSection'
 import { EmptyState } from '../components/ui/States'
@@ -41,10 +41,17 @@ function StationRow({ station, max }: { station: ApiStation; max: number }) {
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <LineDot line={station.lines[0]} />
-            <p className="truncate font-medium text-ink">{station.name}</p>
-            <p className="truncate text-sm text-ink-soft" lang="mr">{station.nameMr}</p>
+          {/* flex-1 keeps the passenger count on the same line; the name side wraps
+              at word boundaries instead of truncating mid-word on phones. */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            {/* Interchange stations show a dot per line they serve. */}
+            <span className="flex shrink-0 items-center gap-1">
+              {station.lines.map((l) => (
+                <LineDot key={l} line={l} />
+              ))}
+            </span>
+            <p className="min-w-0 break-words font-medium text-ink">{station.name}</p>
+            <p className="min-w-0 break-words text-sm text-ink-soft" lang="mr">{station.nameMr}</p>
             {station.interchange && (
               <span className="shrink-0 rounded-full border border-border-strong px-1.5 text-[10px] font-medium text-ink-faint">
                 interchange
@@ -62,7 +69,11 @@ function StationRow({ station, max }: { station: ApiStation; max: number }) {
               style={{ width: `${Math.max(4, (passengers / max) * 100)}%`, backgroundColor: color }}
             />
           </div>
-          <span className="shrink-0 text-xs text-ink-faint">{fmtNumber(station.power_kw ?? 0)} kW</span>
+          {/* Bolt icon: the bar above is passengers, this figure is power. */}
+          <span className="flex shrink-0 items-center gap-1 text-xs text-ink-faint">
+            <Zap size={11} aria-hidden="true" />
+            <span className="tnum">{fmtNumber(station.power_kw ?? 0)} kW</span>
+          </span>
         </div>
       </div>
     </Link>
@@ -99,7 +110,7 @@ export function Stations() {
 
   return (
     <div>
-      <PageHeader title="Stations" subtitle="Every station on the Orange and Aqua lines." actions={<SimBadge />} />
+      <PageHeader title="Stations" subtitle="Every station on the Orange and Aqua lines." />
       <div className="flex flex-wrap items-end gap-3">
         <TextField
           id="station-search"

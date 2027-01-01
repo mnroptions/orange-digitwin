@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { clsx } from 'clsx'
-import { getStation } from '@twin/shared'
+import { getLineStations, getStation, routeLegs } from '@twin/shared'
 import { apiFetch, describeError, newRequestId, type ApiJourney, type ApiOffer, type ApiTicket, type ApiWallet } from '../lib/api'
 import { Card, PageHeader } from '../components/ui/Card'
 import { Badge } from '../components/ui/Badge'
@@ -13,6 +13,8 @@ import { LineDot } from '../components/ui/LineBadge'
 import { TicketCard } from '../components/ticket/TicketCard'
 import { StationPicker } from '../components/ticket/StationPicker'
 import { GateSim } from '../components/ticket/GateSim'
+import { BuySheet } from '../components/ticket/BuySheet'
+import { MarketPulse } from '../components/market/MarketPulse'
 import { formatIndiaTime } from '../lib/time'
 import { fmtNumber } from '../lib/format'
 
@@ -32,6 +34,29 @@ function timeLeft(departs: string): string {
   return m === 0 ? `in ${h}h` : `in ${h}h ${m}m`
 }
 
+/** The journey length in minutes, from the first departure to the last arrival. */
+function journeyMinutes(journey: ApiJourney): number {
+  const first = journey.legs[0]
+  const last = journey.legs[journey.legs.length - 1]
+  if (first === undefined || last === undefined) return 0
+  const ms = Date.parse(last.arrives) - Date.parse(first.departs)
+  return Number.isNaN(ms) || ms <= 0 ? 0 : Math.round(ms / 60_000)
+}
+
+/** The stations passed between From and To; the interchange counts once. */
+function stopCount(fromId: string, toId: string): number | null {
+  const legs = routeLegs(fromId, toId)
+  if (legs === null) return null
+  let count = 0
+  for (const leg of legs) {
+    const stations = getLineStations(leg.line)
+    const lo = Math.min(leg.fromIndex, leg.toIndex)
+    const hi = Math.max(leg.fromIndex, leg.toIndex)
+    count += hi - lo - 1
+  }
+  return count
+}
+
 export function Tickets() {
   const queryClient = useQueryClient()
   const [from, setFrom] = useState('khapri')
@@ -40,8 +65,12 @@ export function Tickets() {
   const [buyError, setBuyError] = useState<string | null>(null)
   const [ticketErrors, setTicketErrors] = useState<Record<string, string>>({})
   const [pendingKey, setPendingKey] = useState<string | null>(null)
+  // The journey waiting for confirmation in the buy sheet, and the ticket just bought.
+  const [confirmJourney, setConfirmJourney] = useState<ApiJourney | null>(null)
+  const [newTicketId, setNewTicketId] = useState<string | null>(null)
   // A synchronous lock so two clicks in the same instant can never start two requests.
   const lockRef = useRef(false)
+  const scrolledTicketRef = useRef<string | null>(null)
   // The requestId of the last buy attempt: a retry of the same purchase reuses it,
   // so a re-sent request returns the already-created ticket instead of paying twice.
   const lastBuyRef = useRef<{ key: string; id: string } | null>(null)
@@ -66,6 +95,17 @@ export function Tickets() {
     queryKey: ['wallet'],
     queryFn: () => apiFetch<ApiWallet>('/api/wallet'),
   })
+
+  // Bring the freshly bought ticket into view once the refetched list contains it.
+  useEffect(() => {
+    if (newTicketId === null || scrolledTicketRef.current === newTicketId) return
+    const el = document.querySelector<HTMLElement>(`[data-ticket-id="${newTicketId}"]`)
+    // scrollIntoView and matchMedia are absent in jsdom: guard so tests do not throw.
+    if (el === null || typeof el.scrollIntoView !== 'function') return
+    scrolledTicketRef.current = newTicketId
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+  }, [newTicketId, ticketsQ.data])
 
   const run = async (key: string, fn: () => Promise<void>): Promise<void> => {
     if (lockRef.current) return
@@ -97,13 +137,15 @@ export function Tickets() {
     void run(`buy:${key}`, async () => {
       setBuyError(null)
       try {
-        await apiFetch<{ ticket: ApiTicket; balance: number }>('/api/tickets', {
+        const res = await apiFetch<{ ticket: ApiTicket; balance: number }>('/api/tickets', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ from, to, trainIds: journey.legs.map((leg) => leg.trainId), requestId }),
         })
         // The purchase succeeded: the next one needs a fresh requestId.
         lastBuyRef.current = null
+        setConfirmJourney(null)
+        setNewTicketId(res.ticket.id)
         setBuyOk('Ticket bought. It is in your tickets below.')
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ['tickets'] }),
@@ -199,6 +241,10 @@ export function Tickets() {
   const tickets = ticketsQ.data?.tickets ?? []
   const sellable = tickets.filter((t) => t.status === 'valid')
 
+  // The next buyable journey, summarised in one bar: fare, travel time and stops.
+  const journeys = journeysQ.data?.journeys ?? []
+  const summaryJourney = journeys.find((j) => j.left > 0) ?? journeys[0]
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -252,6 +298,38 @@ export function Tickets() {
             </p>
           )}
 
+          {/* Fare, travel time and stops appear as soon as both stations are chosen.
+              On a phone the bar sticks above the bottom nav, so the big Buy button
+              is visible without scrolling. */}
+          {from !== '' && to !== '' && from !== to && summaryJourney !== undefined && (
+            <div className="sticky bottom-[calc(3.25rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border bg-surface px-4 py-2.5 md:static md:mx-0 md:border-t-0 md:bg-transparent md:px-0 md:py-1">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="tnum text-lg font-semibold text-ink">₹{fmtNumber(summaryJourney.amount)}</span>
+                <span className="text-sm text-ink-soft">{journeyMinutes(summaryJourney)} min</span>
+                {stopCount(from, to) !== null && (
+                  <span className="text-sm text-ink-soft">
+                    {stopCount(from, to) === 1 ? '1 stop' : `${stopCount(from, to)} stops`}
+                  </span>
+                )}
+                <span className="text-xs text-ink-faint">
+                  next departure {formatIndiaTime(summaryJourney.legs[0]?.departs ?? '')}
+                  {summaryJourney.left > 0 ? ` · ${summaryJourney.left} places left` : ' · sold out'}
+                </span>
+              </div>
+              <Button
+                style={{ height: 48, paddingLeft: 24, paddingRight: 24, fontSize: 16 }}
+                disabled={pendingKey !== null || summaryJourney.left === 0}
+                onClick={() => {
+                  setBuyOk(null)
+                  setBuyError(null)
+                  setConfirmJourney(summaryJourney)
+                }}
+              >
+                Buy now
+              </Button>
+            </div>
+          )}
+
           {from === '' || to === '' || from === to ? (
             <EmptyState
               title="Choose a journey"
@@ -293,8 +371,16 @@ export function Tickets() {
                               {journey.left === 0 ? 'Sold out' : `${journey.left} places left`}
                             </span>
                           </div>
-                          <Button size="sm" disabled={pendingKey !== null || journey.left === 0} onClick={() => buy(journey)}>
-                            {pendingKey?.startsWith('buy:') ? 'Buying…' : 'Buy'}
+                          <Button
+                            size="sm"
+                            disabled={pendingKey !== null || journey.left === 0}
+                            onClick={() => {
+                              setBuyOk(null)
+                              setBuyError(null)
+                              setConfirmJourney(journey)
+                            }}
+                          >
+                            Buy
                           </Button>
                         </div>
                       </div>
@@ -315,9 +401,10 @@ export function Tickets() {
             ) : (
               <div className="flex flex-col gap-3">
                 {data.tickets.map((ticket) => (
+                  <div key={ticket.id} data-ticket-id={ticket.id}>
                   <TicketCard
-                    key={ticket.id}
                     ticket={ticket}
+                    fresh={ticket.id === newTicketId}
                     error={ticketErrors[ticket.id] ?? null}
                     actions={
                       <>
@@ -347,6 +434,7 @@ export function Tickets() {
                       </>
                     }
                   />
+                  </div>
                 ))}
               </div>
             )
@@ -355,7 +443,9 @@ export function Tickets() {
       </Card>
 
       <Card title="Resale market">
-        <AsyncSection query={offersQ}>
+        <div className="flex flex-col gap-4">
+          <MarketPulse />
+          <AsyncSection query={offersQ}>
           {(data) => (
             <div className="flex flex-col gap-4">
               {data.offers.length === 0 ? (
@@ -453,7 +543,8 @@ export function Tickets() {
               )}
             </div>
           )}
-        </AsyncSection>
+          </AsyncSection>
+        </div>
       </Card>
 
       <Card title="Try the gate">
@@ -462,6 +553,17 @@ export function Tickets() {
         </p>
         <GateSim />
       </Card>
+
+      {confirmJourney !== null && (
+        <BuySheet
+          journey={confirmJourney}
+          balance={walletQ.data?.balance}
+          busy={pendingKey !== null && pendingKey.startsWith('buy:')}
+          error={buyError}
+          onConfirm={() => buy(confirmJourney)}
+          onClose={() => setConfirmJourney(null)}
+        />
+      )}
     </div>
   )
 }

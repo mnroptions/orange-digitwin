@@ -39,6 +39,9 @@
   /* The city area on the 2D map: a soft sage so the map reads as a place,
      not lines floating on paper. */
   --c-area: #e8e9d6;
+  /* Night veil over the 2D map basemap: strong in the light theme, gentle in the
+     dark theme where the basemap is already dim. */
+  --map-night-veil: 0.42;
   color-scheme: light;
 }
 
@@ -67,6 +70,7 @@
   --c-line-aqua: #06b6d4;
   --c-water: #2a4d75;
   --c-area: #1f2519;
+  --map-night-veil: 0.16;
   color-scheme: dark;
 }
 
@@ -152,20 +156,23 @@ body {
   }
 }
 
-/* The hero scene is 1200 units wide and its train spans x 0..202: the sweep
-   runs from fully off-screen left (-210) to fully off-screen right (1260),
+/* The hero scene is 1200 units wide and its train spans x 0..214: the sweep
+   runs from fully off-screen left (-230) to fully off-screen right (1280),
    so the train is visible for nearly the whole 16s cycle. */
 @keyframes train-run {
   from {
-    transform: translateX(-210px);
+    transform: translateX(-230px);
   }
   to {
-    transform: translateX(1260px);
+    transform: translateX(1280px);
   }
 }
 
 .train-run {
   animation: train-run 16s linear infinite;
+  /* Start at 37.5% of the sweep so a screenshot taken right after load still
+     shows the train on the viaduct instead of off-screen. */
+  animation-delay: -6s;
   /* Promote the train to its own compositor layer: the infinite transform
      animation then runs without repainting the whole scene SVG every
      frame. The train keeps moving, but full-page screenshots of the landing
@@ -177,6 +184,42 @@ body {
   .train-run {
     animation: none;
     transform: translateX(520px);
+  }
+}
+
+/* The hero city breathes: clouds drift slowly across the sky and the night
+   stars twinkle. Both are transform/opacity-only so they stay on the
+   compositor; under reduced motion they hold still. */
+@keyframes cloud-drift {
+  from {
+    transform: translateX(-18px);
+  }
+  to {
+    transform: translateX(18px);
+  }
+}
+
+.cloud-drift {
+  animation: cloud-drift 52s ease-in-out infinite alternate;
+}
+
+@keyframes star-twinkle {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.star-twinkle {
+  animation: star-twinkle 3.6s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cloud-drift,
+  .star-twinkle {
+    animation: none;
   }
 }
 
@@ -371,6 +414,15 @@ body {
   color: var(--c-ink-soft);
 }
 
+/* The floating chip rows scroll sideways on phones; a soft fade at the right
+   edge says there is more, instead of a chip cut in half at the border. */
+@media (max-width: 767px) {
+  .chip-scroll {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+}
+
 /* Skip link: off-screen until focused, then a pill at the top-left. */
 .skip-link {
   position: fixed;
@@ -390,8 +442,9 @@ body {
   transform: translateY(0);
 }
 
-/* Day slider on the flow page: the default browser range control draws a white
-   track that clashes with the dark theme, so the track and thumb are themed. */
+/* Day sliders (map, city, flow): the default browser range control draws a white
+   track that clashes with the dark theme, so the track and thumb are themed. The
+   orange progress fill is painted inline from the current value. */
 .day-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -426,4 +479,143 @@ body {
   height: 6px;
   border-radius: 9999px;
   background: var(--c-surface-2);
+}
+.day-slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--c-accent);
+}
+
+/* Market ticker: the trade list scrolls horizontally and loops seamlessly. The
+   list is drawn twice, so translating by exactly half its width (the first copy)
+   lands the second copy where the first began. Hover pauses so a trade can be
+   read; reduced motion keeps the list static and scrollable by hand. */
+@keyframes ticker-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.ticker-track {
+  animation: ticker-scroll 40s linear infinite;
+  will-change: transform;
+}
+.ticker-wrap:hover .ticker-track {
+  animation-play-state: paused;
+}
+
+/* Architecture page: the inlined diagram keeps its natural proportions and scrolls
+   sideways on narrow screens instead of shrinking to an unreadable size. The Pause
+   button freezes the diagram's own CSS animation; data-hi dims every block except
+   the one matching the step picked in the list beside it. */
+.arch-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 900px;
+}
+.arch-paused svg * {
+  animation-play-state: paused;
+}
+.arch-stage g[data-step] {
+  transition: opacity 0.4s ease;
+}
+.arch-stage[data-hi]:not([data-hi='0']) g[data-step] {
+  opacity: 0.3;
+}
+.arch-stage[data-hi='1'] g[data-step='1'],
+.arch-stage[data-hi='2'] g[data-step='2'],
+.arch-stage[data-hi='3'] g[data-step='3'],
+.arch-stage[data-hi='4'] g[data-step='4'],
+.arch-stage[data-hi='5'] g[data-step='5'],
+.arch-stage[data-hi='6'] g[data-step='6'],
+.arch-stage[data-hi='7'] g[data-step='7'],
+.arch-stage[data-hi='8'] g[data-step='8'] {
+  opacity: 1;
+}
+
+/* A freshly bought ticket gets a soft light sweep across the band, then settles. */
+@keyframes ticket-shine {
+  from {
+    background-position: -160% 0;
+  }
+  to {
+    background-position: 260% 0;
+  }
+}
+.ticket-shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 40%, rgb(255 255 255 / 0.28) 50%, transparent 60%);
+  background-size: 200% 100%;
+  animation: ticket-shine 1.1s ease-out 0.15s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track {
+    animation: none;
+  }
+  .ticket-shine::after {
+    animation: none;
+  }
+}
+
+/* Scroll-in reveals for the landing page sections: a soft rise and fade the
+   first time each block enters the viewport. Under reduced motion the blocks
+   are simply already visible. */
+.reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+.reveal-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+/* Printed pages never scroll, so the reveal must not hide anything on paper. */
+@media print {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* The demo gate panels slide apart when the journey reaches the gate step. */
+.demo-gate-panel {
+  transition: transform 0.9s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo-gate-panel {
+    transition: none;
+  }
+}
+
+/* Landing-page birds drift slowly across the hero sky. */
+@keyframes bird-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-46px);
+  }
+}
+.bird-drift {
+  animation: bird-drift 9s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bird-drift {
+    animation: none;
+  }
 }

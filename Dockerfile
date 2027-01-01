@@ -18,6 +18,7 @@ COPY tsconfig.base.json tsconfig.json vitest.config.ts ./
 COPY packages ./packages
 COPY apps ./apps
 COPY data ./data
+COPY docs/diagrams ./docs/diagrams
 RUN npm run build
 
 # Production dependencies only: dev packages (typescript, vite, vitest, tsx, drizzle-kit, @types/*) are not installed.

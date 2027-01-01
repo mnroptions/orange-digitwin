@@ -12,18 +12,30 @@ export interface LabelsLayer {
   group: THREE.Group
   /** Show or hide every label at once (toolbar toggle). */
   setVisible(visible: boolean): void
-  /** Fade out labels by camera distance and keep only the nearest few. */
-  update(cameraPos: THREE.Vector3): void
+  /**
+   * Scale labels to a constant on-screen size, fade out the far ones and
+   * skip chips that would pile on top of a nearer one. `unitsPerPixel` is
+   * how many world units one screen pixel covers at unit distance, so a
+   * label stays LABEL_PX pixels tall at any zoom.
+   */
+  update(camera: THREE.PerspectiveCamera, unitsPerPixel: number): void
   applyPalette(palette: Palette): void
   dispose(): void
 }
 
 /** Labels fade between these camera distances and at most this many are shown. */
-const LABEL_FADE_NEAR = 420
-const LABEL_FADE_FAR = 1900
+const LABEL_FADE_NEAR = 500
+const LABEL_FADE_FAR = 2400
 const LABEL_MAX = 12
 
-const LABEL_HEIGHT = 6
+/** Labels keep this on-screen height in pixels, whatever the camera distance. */
+const LABEL_PX = 11
+/** World-height clamps so labels never become specks or billboards. */
+const LABEL_MIN_WORLD = 4
+const LABEL_MAX_WORLD = 30
+/** Screen-space padding around a chip before it counts as overlapping. */
+const LABEL_GAP = 4
+const tmpNdc = new THREE.Vector3()
 const FONT = '600 34px ui-sans-serif, system-ui, sans-serif'
 const PADDING_X = 18
 const CANVAS_H = 56
@@ -62,10 +74,21 @@ export function buildLabels(): LabelsLayer {
   const group = new THREE.Group()
   group.name = 'labels'
   const stations = getStations()
-  const sprites: { sprite: THREE.Sprite; texture: THREE.CanvasTexture; canvas: HTMLCanvasElement; name: string; ink: string; chip: string; border: string }[] = []
+  const sprites: { sprite: THREE.Sprite; texture: THREE.CanvasTexture; canvas: HTMLCanvasElement; name: string; ink: string; chip: string; border: string; lastD: number }[] = []
   let inkHex = ''
   let chipHex = ''
   let borderHex = ''
+  let unitsPerPixel = 0
+
+  // A label of `d` world units from the camera gets a world height that keeps
+  // it LABEL_PX pixels on screen, with its bottom edge just above the deck.
+  const applyScale = (item: (typeof sprites)[number], d: number): void => {
+    item.lastD = d
+    const h = Math.min(LABEL_MAX_WORLD, Math.max(LABEL_MIN_WORLD, LABEL_PX * unitsPerPixel * d))
+    const aspect = item.canvas.width / item.canvas.height
+    item.sprite.scale.set(h * aspect, h, 1)
+    item.sprite.position.y = DECK_TOP + 2.5 + h / 2
+  }
 
   for (const s of stations) {
     const canvas = document.createElement('canvas')
@@ -79,11 +102,9 @@ export function buildLabels(): LabelsLayer {
     const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false })
     const sprite = new THREE.Sprite(mat)
     sprite.name = `label-${s.id}`
-    const aspect = canvas.width / canvas.height
-    sprite.scale.set(LABEL_HEIGHT * aspect, LABEL_HEIGHT, 1)
     sprite.position.set(s.x, DECK_TOP + 7.5, s.y)
     group.add(sprite)
-    sprites.push({ sprite, texture, canvas, name: s.name, ink: inkHex, chip: chipHex, border: borderHex })
+    sprites.push({ sprite, texture, canvas, name: s.name, ink: inkHex, chip: chipHex, border: borderHex, lastD: 1200 })
   }
 
   const repaint = (ink: string, chip: string, border: string): void => {
@@ -94,8 +115,7 @@ export function buildLabels(): LabelsLayer {
     for (const item of sprites) {
       drawLabel(item.canvas, item.name, ink, chip, border)
       item.texture.needsUpdate = true
-      const aspect = item.canvas.width / item.canvas.height
-      item.sprite.scale.set(LABEL_HEIGHT * aspect, LABEL_HEIGHT, 1)
+      if (unitsPerPixel > 0) applyScale(item, item.lastD)
     }
   }
 
@@ -104,16 +124,46 @@ export function buildLabels(): LabelsLayer {
     setVisible(visible: boolean): void {
       group.visible = visible
     },
-    update(cameraPos: THREE.Vector3): void {
+    update(camera: THREE.PerspectiveCamera, pxToWorld: number): void {
+      if (pxToWorld > 0) unitsPerPixel = pxToWorld
       // Nearest labels first; beyond LABEL_MAX the chips are hidden, and each
       // visible chip fades out between LABEL_FADE_NEAR and LABEL_FADE_FAR.
       const order = sprites
-        .map((item, i) => ({ i, d: item.sprite.position.distanceTo(cameraPos) }))
+        .map((item, i) => ({ i, d: item.sprite.position.distanceTo(camera.position) }))
         .sort((a, b) => a.d - b.d)
+      // Viewport size in pixels, derived from the same factor the app passes,
+      // so chips can be tested for overlap in screen space.
+      const vpHeight = unitsPerPixel > 0 ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / unitsPerPixel : 0
+      const vpWidth = vpHeight * camera.aspect
+      // Screen rectangles of the chips already shown, so two labels never
+      // pile on top of each other in the dense downtown cluster.
+      const placed: { x: number; y: number; w: number; h: number }[] = []
+      camera.updateMatrixWorld()
       for (let k = 0; k < order.length; k += 1) {
         const item = sprites[order[k].i]
-        const alpha = Math.min(1, Math.max(0, (LABEL_FADE_FAR - order[k].d) / (LABEL_FADE_FAR - LABEL_FADE_NEAR)))
-        const show = k < LABEL_MAX && alpha > 0.02
+        applyScale(item, order[k].d)
+        const alpha0 = Math.min(1, Math.max(0, (LABEL_FADE_FAR - order[k].d) / (LABEL_FADE_FAR - LABEL_FADE_NEAR)))
+        let alpha = alpha0
+        let show = k < LABEL_MAX && alpha > 0.02
+        if (show && vpHeight > 0) {
+          const hPx = item.sprite.scale.y / Math.max(0.0001, unitsPerPixel * order[k].d)
+          const wPx = hPx * (item.canvas.width / item.canvas.height)
+          tmpNdc.copy(item.sprite.position).project(camera)
+          const cx = (tmpNdc.x * 0.5 + 0.5) * vpWidth
+          const cy = (0.5 - tmpNdc.y * 0.5) * vpHeight
+          const rect = { x: cx - wPx / 2 - LABEL_GAP, y: cy - hPx / 2 - LABEL_GAP, w: wPx + LABEL_GAP * 2, h: hPx + LABEL_GAP * 2 }
+          // Sprites are anchored to their station, so a chip near the window
+          // border would slice in half; fade it out instead of clipping it.
+          const penX = Math.max(0, rect.x + rect.w - vpWidth) + Math.max(0, -rect.x)
+          const penY = Math.max(0, rect.y + rect.h - vpHeight) + Math.max(0, -rect.y)
+          const pen = Math.max(penX / Math.max(1, rect.w), penY / Math.max(1, rect.h))
+          if (pen > 0) {
+            alpha *= Math.max(0, 1 - 2 * pen)
+            if (alpha <= 0.02) show = false
+          }
+          if (placed.some((r) => rect.x < r.x + r.w && r.x < rect.x + rect.w && rect.y < r.y + r.h && r.y < rect.y + rect.h)) show = false
+          else if (show) placed.push(rect)
+        }
         item.sprite.visible = show
         if (show) (item.sprite.material as THREE.SpriteMaterial).opacity = alpha
       }

@@ -20,9 +20,11 @@ import { registerAdminRoutes } from './routes/admin'
 import { registerAlertRoutes } from './routes/alerts'
 import { registerAuthRoutes } from './routes/auth'
 import type { RouteDeps } from './routes/deps'
+import { registerEventRoutes } from './routes/events'
 import { registerFlowRoutes } from './routes/flow'
 import { registerGateRoutes } from './routes/gates'
 import { registerLiveRoutes } from './routes/live'
+import { registerMarketRoutes } from './routes/market'
 import { registerPlanningRoutes } from './routes/planning'
 import { registerReadingRoutes } from './routes/readings'
 import { registerRevenueRoutes } from './routes/revenue'
@@ -108,8 +110,10 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   registerWalletRoutes(app, deps)
   registerGateRoutes(app, deps)
   registerFlowRoutes(app, deps)
+  registerMarketRoutes(app, deps)
   registerRevenueRoutes(app, deps)
   registerStatsRoutes(app, deps)
+  registerEventRoutes(app, deps)
   registerAlertRoutes(app, deps)
   registerSettingRoutes(app, deps)
   registerAdminRoutes(app, deps)

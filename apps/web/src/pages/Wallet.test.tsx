@@ -63,6 +63,8 @@ describe('wallet page', () => {
     expect(screen.getAllByText('Starting balance').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Ticket purchase').length).toBeGreaterThan(0)
     expect(screen.getByText('Simulated money')).toBeTruthy()
+    // The balance trend chart carries a screen-reader summary of the balance over time.
+    expect(screen.getByRole('img', { name: /Wallet balance/i })).toBeTruthy()
   })
 
   it('tops up with a single POST on a double click', async () => {

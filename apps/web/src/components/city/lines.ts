@@ -9,13 +9,15 @@ import { parsePath, pointInPolygon, distanceToPolyline, sampleAlong } from './pa
 import { glowPoints, type GlowCloud } from './glow'
 import type { Palette } from './scene'
 
-export const DECK_TOP = 14
-export const DECK_BOTTOM = 12.2
-const DECK_WIDTH = 5
-const PILLAR_STEP = 26
-const PLATFORM_W = 12
-const PLATFORM_H = 1.8
-const PLATFORM_D = 7.5
+// Raised and widened (stylised scale) so the viaducts read clearly between
+// the houses at the default camera distance, with the line colour on top.
+export const DECK_TOP = 26
+export const DECK_BOTTOM = 22.5
+const DECK_WIDTH = 9.5
+const PILLAR_STEP = 30
+const PLATFORM_W = 20
+const PLATFORM_H = 2.2
+const PLATFORM_D = 11
 
 export interface LinesLayer {
   group: THREE.Group
@@ -70,7 +72,7 @@ export function buildLines(): LinesLayer {
       pillarPositions.push([spot.x, spot.y])
     }
   }
-  const pillarGeom = new THREE.BoxGeometry(2.2, DECK_BOTTOM, 2.2)
+  const pillarGeom = new THREE.BoxGeometry(3, DECK_BOTTOM, 3)
   const pillarMat = new THREE.MeshLambertMaterial({ color: '#b6c1d0' })
   const pillars = new THREE.InstancedMesh(pillarGeom, pillarMat, pillarPositions.length)
   pillars.name = 'pillars'
@@ -101,7 +103,7 @@ export function buildLines(): LinesLayer {
   // Lamps: warm glows at every station and along each deck, visible at night.
   const lampPositions: number[] = []
   for (const s of stations) {
-    lampPositions.push(s.x, DECK_TOP + 1.6, s.y)
+    lampPositions.push(s.x, DECK_TOP + 2.4, s.y)
   }
   let lampIndex = 0
   for (const line of getLines()) {
@@ -110,7 +112,7 @@ export function buildLines(): LinesLayer {
       const side = lampIndex % 2 === 0 ? 1 : -1
       lampIndex += 1
       const len = Math.hypot(spot.dx, spot.dy) || 1
-      lampPositions.push(spot.x + (-spot.dy / len) * side * 2.8, DECK_TOP + 1.2, spot.y + (spot.dx / len) * side * 2.8)
+      lampPositions.push(spot.x + (-spot.dy / len) * side * 3.6, DECK_TOP + 1.8, spot.y + (spot.dx / len) * side * 3.6)
     }
   }
   const deckLamps: GlowCloud = glowPoints('deck-lamps', lampPositions, '#ffe9b8', 7, 0)

@@ -1,7 +1,7 @@
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { ApiReadingPoint } from '../../lib/api'
 import { chartSummaryText } from '../../lib/chart'
-import { formatIndiaDate, formatIndiaTime } from '../../lib/time'
+import { formatDateTimeLabel } from '../../lib/time'
 import { fmtNumber } from '../../lib/format'
 
 interface TrendChartProps {
@@ -14,8 +14,8 @@ interface TrendChartProps {
   label?: string
   /** Window description for the summary, e.g. "last 24 hours". */
   rangeLabel?: string
-  /** 'time' (default) labels points by time of day, 'date' by day. */
-  timeFormat?: 'time' | 'date'
+  /** 'time' (default) labels points by time of day, 'date' by day, 'datetime' by day and time. */
+  timeFormat?: 'time' | 'date' | 'datetime'
 }
 
 /**
@@ -24,7 +24,7 @@ interface TrendChartProps {
  * gets a text summary for screen readers.
  */
 export function TrendChart({ points, color, unit, label = 'Readings', rangeLabel = 'the selected range', timeFormat = 'time' }: TrendChartProps) {
-  const at = timeFormat === 'date' ? formatIndiaDate : formatIndiaTime
+  const at = formatDateTimeLabel(timeFormat)
   const data = points.map((p) => ({ label: at(p.t), value: Math.round(p.v * 10) / 10 }))
   const summary = chartSummaryText(points, { label, rangeLabel, unit, timeFormat })
   return (
@@ -40,18 +40,10 @@ export function TrendChart({ points, color, unit, label = 'Readings', rangeLabel
               axisLine={{ stroke: 'var(--c-border)' }}
               minTickGap={28}
             />
-            <YAxis
-              tick={{ fill: 'var(--c-ink-faint)' }}
-              tickLine={false}
-              axisLine={false}
-              width={52}
-              domain={['auto', 'auto']}
-              label={
-                unit !== undefined
-                  ? { value: unit, angle: -90, position: 'insideLeft', fill: 'var(--c-ink-faint)', fontSize: 11 }
-                  : undefined
-              }
-            />
+            {/* The unit is a caption under the chart, not a rotated axis label:
+                a rotated label clipped against the tick column read as a stray
+                sliver next to the numbers. */}
+            <YAxis tick={{ fill: 'var(--c-ink-faint)' }} tickLine={false} axisLine={false} width={52} domain={['auto', 'auto']} />
             <Tooltip
               formatter={(value) => {
                 const n = typeof value === 'number' ? value : Number(value)
@@ -64,7 +56,8 @@ export function TrendChart({ points, color, unit, label = 'Readings', rangeLabel
         </ResponsiveContainer>
       </div>
       <p className="mt-1 text-center text-[11px] text-ink-faint">
-        {timeFormat === 'date' ? 'Day (IST)' : 'Time of day (IST)'}
+        {unit !== undefined && <>{unit} · </>}
+        {timeFormat === 'date' ? 'Day (IST)' : timeFormat === 'datetime' ? 'Day and time (IST)' : 'Time of day (IST)'}
       </p>
     </div>
   )

@@ -74,3 +74,9 @@ export function overLimit(items: LimitItem[], threshold: number): { name: string
     .filter((item): item is { name: string; value: number } => item.value !== null && item.value > threshold)
     .sort((a, b) => b.value - a.value)
 }
+/** Inline background for a themed range input: the orange progress fill runs from
+ *  the left edge to `f` (0 to 1), the rest of the track stays on the inset colour. */
+export function trackFill(f: number): string {
+  const pct = Math.round(Math.min(1, Math.max(0, f)) * 1000) / 10
+  return `linear-gradient(to right, var(--c-accent) 0%, var(--c-accent) ${pct}%, var(--c-surface-2) ${pct}%, var(--c-surface-2) 100%)`
+}

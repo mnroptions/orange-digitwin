@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" role="img" aria-labelledby="p2t p2d">
+  <title id="p2t">Phase 2, planned: real train, gate and sensor feeds, a message queue and validation</title>
+  <desc id="p2d">Three adapters take real train, gate and sensor feeds into a message queue. Validation checks each message before the app stores it in PostgreSQL with TimescaleDB. Planned, not built.</desc>
+  <style>
+    .dg text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    .dg .title { font-size: 26px; font-weight: 700; fill: #241a12; }
+    .dg .sub { font-size: 16px; fill: #57504a; }
+    .dg .lbl { font-size: 17px; font-weight: 600; fill: #241a12; }
+    .dg .note { font-size: 15px; fill: #57504a; }
+    .dg .num { font-size: 15px; font-weight: 700; fill: #ffffff; }
+    .dg .badge { font-size: 16px; font-weight: 700; fill: #7c2d12; }
+    .dg .march { stroke-dasharray: 0.6 99.4; stroke-linecap: round; animation: dgMarch2 10s linear infinite; }
+    @keyframes dgMarch2 { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+    .dg .glow { animation: dgGlow2 10s linear infinite; }
+    @keyframes dgGlow2 { 0%, 30%, 100% { opacity: 0; } 6%, 20% { opacity: 0.9; } }
+    @media (prefers-reduced-motion: reduce) { .dg .march, .dg .glow { animation: none; } .dg .glow { opacity: 0; } }
+  </style>
+  <defs>
+    <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="15" markerHeight="15" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a7a66" />
+    </marker>
+  </defs>
+  <rect width="1200" height="700" fill="#fbf8f1" />
+  <g class="dg">
+    <text x="40" y="52" class="title">Phase 2 — live data</text>
+    <text x="40" y="78" class="sub">Real train, gate and sensor feeds, buffered by a message queue and checked before they reach the app.</text>
+    <g>
+      <rect x="900" y="30" width="260" height="40" rx="20" fill="#fde8d7" stroke="#c2410c" stroke-width="2" />
+      <text x="1030" y="56" text-anchor="middle" class="badge">Planned, not built</text>
+    </g>
+
+    <!-- 1 Train feed -->
+    <g data-step="1">
+      <rect x="60" y="120" width="240" height="86" rx="12" fill="#f8ead9" stroke="#d9b98f" stroke-width="2" />
+      <circle class="glow" cx="92" cy="152" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 0s" />
+      <circle cx="92" cy="152" r="15" fill="#b45309" />
+      <text x="92" y="157" text-anchor="middle" class="num">1</text>
+      <rect x="126" y="146" width="36" height="14" rx="6" fill="none" stroke="#7a4a17" stroke-width="3" />
+      <circle cx="134" cy="164" r="3" fill="#7a4a17" />
+      <circle cx="154" cy="164" r="3" fill="#7a4a17" />
+      <line x1="120" y1="168" x2="168" y2="168" stroke="#7a4a17" stroke-width="2.5" />
+      <text x="196" y="190" text-anchor="middle" class="lbl">Train feed</text>
+    </g>
+
+    <!-- 2 Gate feed -->
+    <g data-step="2">
+      <rect x="60" y="240" width="240" height="86" rx="12" fill="#f8ead9" stroke="#d9b98f" stroke-width="2" />
+      <circle class="glow" cx="92" cy="272" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 0s" />
+      <circle cx="92" cy="272" r="15" fill="#b45309" />
+      <text x="92" y="277" text-anchor="middle" class="num">2</text>
+      <rect x="128" y="262" width="30" height="20" rx="3" fill="none" stroke="#7a4a17" stroke-width="3" />
+      <line x1="134" y1="262" x2="134" y2="282" stroke="#7a4a17" stroke-width="2" />
+      <line x1="142" y1="262" x2="142" y2="282" stroke="#7a4a17" stroke-width="2" />
+      <line x1="150" y1="262" x2="150" y2="282" stroke="#7a4a17" stroke-width="2" />
+      <text x="196" y="310" text-anchor="middle" class="lbl">Gate feed</text>
+    </g>
+
+    <!-- 3 Sensor feed -->
+    <g data-step="3">
+      <rect x="60" y="360" width="240" height="86" rx="12" fill="#f8ead9" stroke="#d9b98f" stroke-width="2" />
+      <circle class="glow" cx="92" cy="392" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 0s" />
+      <circle cx="92" cy="392" r="15" fill="#b45309" />
+      <text x="92" y="397" text-anchor="middle" class="num">3</text>
+      <circle cx="142" cy="392" r="4" fill="#7a4a17" />
+      <path d="M150,384 a11,11 0 0 1 0,16 M156,378 a19,19 0 0 1 0,28" fill="none" stroke="#7a4a17" stroke-width="2.5" />
+      <text x="196" y="430" text-anchor="middle" class="lbl">Sensor feed</text>
+    </g>
+
+    <!-- 4 Message queue -->
+    <g data-step="4">
+      <rect x="400" y="240" width="220" height="86" rx="12" fill="#e5ebf4" stroke="#a3b7d1" stroke-width="2" />
+      <circle class="glow" cx="432" cy="272" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 2.5s" />
+      <circle cx="432" cy="272" r="15" fill="#2f4a66" />
+      <text x="432" y="277" text-anchor="middle" class="num">4</text>
+      <line x1="470" y1="262" x2="510" y2="262" stroke="#2f4a66" stroke-width="3" />
+      <line x1="470" y1="272" x2="510" y2="272" stroke="#2f4a66" stroke-width="3" />
+      <line x1="470" y1="282" x2="510" y2="282" stroke="#2f4a66" stroke-width="3" />
+      <text x="530" y="310" text-anchor="middle" class="lbl">Message queue</text>
+    </g>
+
+    <!-- 5 Validation -->
+    <g data-step="5">
+      <rect x="400" y="420" width="220" height="86" rx="12" fill="#e9efdf" stroke="#a9bf8f" stroke-width="2" />
+      <circle class="glow" cx="432" cy="452" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 5s" />
+      <circle cx="432" cy="452" r="15" fill="#4d7c2a" />
+      <text x="432" y="457" text-anchor="middle" class="num">5</text>
+      <circle cx="490" cy="452" r="12" fill="none" stroke="#3f5a2e" stroke-width="3" />
+      <path d="M484,452 l5,5 l8,-9" fill="none" stroke="#3f5a2e" stroke-width="3" />
+      <text x="530" y="490" text-anchor="middle" class="lbl">Validation</text>
+    </g>
+
+    <!-- 6 App -->
+    <g data-step="6">
+      <rect x="720" y="240" width="240" height="86" rx="12" fill="#e9efdf" stroke="#a9bf8f" stroke-width="2" />
+      <circle class="glow" cx="752" cy="272" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 7.5s" />
+      <circle cx="752" cy="272" r="15" fill="#4d7c2a" />
+      <text x="752" y="277" text-anchor="middle" class="num">6</text>
+      <path d="M796,260 q-10,12 0,24 M824,260 q10,12 0,24" fill="none" stroke="#3f5a2e" stroke-width="3" />
+      <line x1="806" y1="260" x2="814" y2="284" stroke="#3f5a2e" stroke-width="3" />
+      <text x="860" y="310" text-anchor="middle" class="lbl">App: API + web</text>
+    </g>
+
+    <!-- 7 Database -->
+    <g data-step="7">
+      <rect x="700" y="420" width="280" height="100" rx="12" fill="#e5ebf4" stroke="#a3b7d1" stroke-width="2" />
+      <circle class="glow" cx="752" cy="456" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 7.5s" />
+      <circle cx="752" cy="456" r="15" fill="#2f4a66" />
+      <text x="752" y="461" text-anchor="middle" class="num">7</text>
+      <ellipse cx="806" cy="448" rx="16" ry="6" fill="none" stroke="#2f4a66" stroke-width="3" />
+      <path d="M790,448 v20 a16,6 0 0 0 32,0 v-20" fill="none" stroke="#2f4a66" stroke-width="3" />
+      <text x="840" y="504" text-anchor="middle" class="lbl">PostgreSQL + TimescaleDB</text>
+    </g>
+
+    <!-- arrows -->
+    <g fill="none" stroke="#8a7a66" stroke-width="5" marker-end="url(#ah2)">
+      <path d="M300,163 C350,163 360,250 392,268" />
+      <path d="M300,283 H392" />
+      <path d="M300,403 C350,403 360,316 392,298" />
+      <path d="M510,326 V408" />
+      <path d="M620,463 H712" />
+      <path d="M840,326 V408" />
+    </g>
+    <g fill="none" stroke="#c2410c" stroke-width="8">
+      <path class="march" style="animation-delay: 0s" pathLength="100" d="M300,163 C350,163 360,250 392,268" />
+      <path class="march" style="animation-delay: 0s" pathLength="100" d="M300,283 H392" />
+      <path class="march" style="animation-delay: 0s" pathLength="100" d="M300,403 C350,403 360,316 392,298" />
+      <path class="march" style="animation-delay: 2.5s" pathLength="100" d="M510,326 V408" />
+      <path class="march" style="animation-delay: 5s" pathLength="100" d="M620,463 H712" />
+      <path class="march" style="animation-delay: 7.5s" pathLength="100" d="M840,326 V408" />
+    </g>
+    <g class="note">
+      <text x="315" y="232" text-anchor="middle">events</text>
+      <text x="540" y="372" text-anchor="middle">buffered</text>
+      <text x="666" y="448" text-anchor="middle">clean</text>
+      <text x="866" y="372" text-anchor="middle">store</text>
+    </g>
+  </g>
+</svg>

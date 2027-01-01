@@ -23,6 +23,7 @@ const Flow = lazy(() => import('./pages/Flow').then((m) => ({ default: m.Flow })
 const Revenue = lazy(() => import('./pages/Revenue').then((m) => ({ default: m.Revenue })))
 const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })))
 const About = lazy(() => import('./pages/About').then((m) => ({ default: m.About })))
+const ArchitecturePage = lazy(() => import('./pages/Architecture').then((m) => ({ default: m.Architecture })))
 
 export default function App() {
   return (
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/about" element={<About />} />
+          <Route path="/architecture" element={<ArchitecturePage />} />
           <Route element={<AppShell />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/map" element={<MapPage />} />

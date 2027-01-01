@@ -5,14 +5,15 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { getStation, mapData, trainsAt, type Train } from '@twin/shared'
+import { getLines, getStation, mapData, trainsAt, type Train } from '@twin/shared'
 import { apiFetch, type ApiSettings, type ApiStation } from '../../lib/api'
+import { useAuth } from '../../auth'
 import { Button } from '../ui/Button'
-import { SimBadge } from '../ui/Badge'
 import { LoadingState } from '../ui/States'
 import { formatIndiaTime, indiaMinuteOfDay, instantAtIndiaMinute, isIndiaNight } from '../../lib/time'
-import { minuteToLabel } from '../../lib/format'
-import { Maximize, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react'
+import { minuteToLabel, trackFill } from '../../lib/format'
+import { Maximize, Moon, Pause, Play, Sun, ZoomIn, ZoomOut } from 'lucide-react'
+import { nightFactorAt } from '../../lib/daylight'
 import { TwinMap } from '../map/TwinMap'
 import { webglAvailable } from './webgl'
 import type { CityApp, CityPick, CityView } from './app'
@@ -85,15 +86,20 @@ export function City3D({ atParam }: City3DProps) {
     selectionRef.current = selection
   }, [selection])
 
+  // The city teaser also appears on the public landing page: skip the
+  // session-only endpoints for anonymous visitors so their console stays clean.
+  const { user } = useAuth()
   const stationsQ = useQuery({
     queryKey: ['stations'],
     queryFn: () => apiFetch<{ stations: ApiStation[] }>('/api/stations'),
     refetchInterval: 15_000,
+    enabled: user !== null,
   })
   const settingsQ = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch<{ settings: ApiSettings }>('/api/settings'),
     staleTime: 60_000,
+    enabled: user !== null,
   })
   const ticketsPerTrain = settingsQ.data?.settings?.ticketsPerTrain ?? 150
   const stations = stationsQ.data?.stations ?? []
@@ -305,6 +311,8 @@ export function City3D({ atParam }: City3DProps) {
   }
 
   const selectedStation = selection !== null && selection.kind === 'station' ? stationPanelData(selection.id) : null
+  /** True when the shown moment is India night: the jump button then offers day. */
+  const night = nightFactorAt(sliderMinute / 60) > 0.5
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-bg">
@@ -325,7 +333,7 @@ export function City3D({ atParam }: City3DProps) {
 
       {/* Floating controls: camera chips on the left, view buttons on the right. */}
       <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-wrap items-start gap-1.5 md:flex-nowrap md:justify-between">
-        <div role="region" aria-label="Camera views" tabIndex={0} className="pointer-events-auto flex w-full min-w-0 flex-nowrap gap-1.5 overflow-x-auto md:w-auto md:flex-1">
+        <div role="region" aria-label="Camera views" tabIndex={0} className="chip-scroll pointer-events-auto flex w-full min-w-0 flex-nowrap gap-1.5 overflow-x-auto md:w-auto md:flex-1">
           <button type="button" aria-pressed={following} onClick={toggleFollow} className={chipClass(following)}>
             Follow a train
           </button>
@@ -335,7 +343,15 @@ export function City3D({ atParam }: City3DProps) {
           <button type="button" aria-pressed={labelsVisible} onClick={toggleLabels} className={chipClass(labelsVisible)}>Station names</button>
         </div>
         <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-1.5">
-          <SimBadge />
+          <button
+            type="button"
+            title={night ? 'Show 12:00, full day' : 'Show 21:30, night'}
+            aria-label={night ? 'Show the city in full day' : 'Show the city at night'}
+            onClick={() => setTime(night ? 720 : 1290)}
+            className={iconBtnClass}
+          >
+            {night ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+          </button>
           <button type="button" aria-label="Zoom in" onClick={() => appRef.current?.zoomBy(1 / 1.3)} className={iconBtnClass}>
             <ZoomIn size={16} aria-hidden="true" />
           </button>
@@ -356,6 +372,19 @@ export function City3D({ atParam }: City3DProps) {
       >
         {mapData.credit}
       </a>
+
+      {/* Line legend: which colour is which metro line, like the 2D map's legend. */}
+      <div className="pointer-events-none absolute right-2 top-1/2 z-10 flex -translate-y-1/2 flex-col items-end gap-1">
+        {getLines().map((l) => (
+          <span
+            key={l.id}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface/90 px-2 py-1 text-[10px] font-medium text-ink-soft shadow-sm"
+          >
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: l.color }} />
+            {l.name}
+          </span>
+        ))}
+      </div>
 
       {/* Bottom centre: replay and service notices above the time controls. */}
       <div className="pointer-events-none absolute inset-x-2 bottom-12 z-10 flex flex-col items-center gap-1.5 md:bottom-3">
@@ -389,7 +418,8 @@ export function City3D({ atParam }: City3DProps) {
             step={1}
             value={sliderMinute}
             onChange={(e) => setTime(Number(e.target.value))}
-            className="h-8 min-w-16 flex-1 cursor-pointer accent-accent sm:w-56 sm:flex-none"
+            style={{ background: trackFill(sliderMinute / 1439) }}
+            className="day-slider min-w-16 flex-1 cursor-pointer sm:w-56 sm:flex-none"
           />
           <Button variant={mode === 'playing' ? 'secondary' : 'primary'} size="sm" onClick={() => setMode('playing')}>
             <Play size={12} aria-hidden="true" /> <span className="hidden sm:inline">Play</span><span className="sr-only sm:hidden">Play</span>

@@ -11,7 +11,10 @@ import { buildBlocks, type BlocksLayer } from './blocks'
 import { buildLines, type LinesLayer } from './lines'
 import { buildTrainLayer, type TrainLayer } from './trains'
 import { buildLandmarks, landmarkKeepOuts } from './landmarks'
+import { cityParkKeepOuts } from './terrain'
 import { buildLabels, type LabelsLayer } from './labels'
+import { buildHills } from './hills'
+import { buildClouds, type CloudLayer } from './clouds'
 import { OrbitCam } from './controls'
 
 export interface CityPick {
@@ -59,16 +62,24 @@ export function createCityApp(container: HTMLElement, options: CityAppOptions): 
   // a coarser block grid, no shadows and a lower pixel ratio.
   const phone = window.matchMedia?.('(max-width: 768px)').matches === true
   const renderer = new THREE.WebGLRenderer({ antialias: !phone })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2))
+  // Pixel ratio 1 on phones: on a phone without a GPU every extra pixel costs
+  // frames, and the city reads just as well at one.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1 : 2))
 
   const view = createScene({ stars: phone ? 180 : 420 })
-  const terrain: TerrainLayer = buildTerrain({ lightStep: phone ? 46 : 30 })
-  const blocks: BlocksLayer = buildBlocks({ windowsPerBlock: phone ? 3 : 7, keepOut: landmarkKeepOuts(), step: phone ? 64 : 52 })
+  const terrain: TerrainLayer = buildTerrain({ lightStep: phone ? 46 : 30, roadScale: phone ? 0.7 : 1 })
+  const blocks: BlocksLayer = buildBlocks({ windowsPerBlock: phone ? 3 : 7, keepOut: [...landmarkKeepOuts(), ...cityParkKeepOuts()], step: phone ? 70 : 52, denseStep: phone ? 42 : 30 })
   const landmarks = buildLandmarks()
   const lines: LinesLayer = buildLines()
   const trains: TrainLayer = buildTrainLayer()
   const labels: LabelsLayer = buildLabels()
-  view.scene.add(terrain.group, blocks.mesh, blocks.windowMesh, blocks.roofMesh, lines.group, trains.mesh, landmarks.group, labels.group)
+  const hills = buildHills()
+  // Phones get fewer clouds to keep the sky cheap to draw.
+  const clouds: CloudLayer = buildClouds(phone ? 5 : 9)
+  view.scene.add(terrain.group, blocks.mesh, blocks.windowMesh, blocks.roofMesh, lines.group, trains.mesh, trains.stripeMesh, landmarks.group, labels.group, hills.mesh, clouds.group)
+  // Paved plots under every block make the city read as planned blocks; they
+  // cost one extra full-screen pass, so phones (speed first) skip them.
+  if (!phone) view.scene.add(blocks.plotMesh)
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
@@ -84,12 +95,16 @@ export function createCityApp(container: HTMLElement, options: CityAppOptions): 
   }
 
   const cam = new OrbitCam({
-    // Default view: the whole metro framed from above, so the viaducts, trains
-    // and the city shape read on the first paint. Sitabuldi stays one tap away.
-    target: new THREE.Vector3(530, 0, 560),
-    radius: 1200,
+    // Default view: close over Sitabuldi so the interchange, both viaducts and
+    // the trains fill the picture on the first paint, then the camera orbits
+    // slowly. The whole metro stays one tap away ("Whole city" chip).
+    target: new THREE.Vector3(SITABULDI_X, 0, SITABULDI_Z),
+    radius: phone ? 480 : 580,
     theta: 0.6,
-    phi: 1.2,
+    // Tilted opening view from a little higher up: the camera looks down over
+    // the rooftops so the blocks, both viaducts and the trains fill the frame
+    // instead of leaving a band of bare ground at the bottom edge.
+    phi: phone ? 1.15 : 1.12,
     minRadius: 150,
     maxRadius: 4500,
     reducedMotion,
@@ -115,23 +130,35 @@ export function createCityApp(container: HTMLElement, options: CityAppOptions): 
     currentTrains = trainsAt(at)
     const palette = view.applyTime(minutesSinceIndiaMidnight(at) / 60, options.isDark())
     trains.update(currentTrains, palette.nightFactor)
-    terrain.applyPalette(palette)
+    terrain.applyPalette(palette, now)
     blocks.applyPalette(palette)
     landmarks.applyPalette(palette)
     lines.applyPalette(palette)
     labels.applyPalette(palette)
+    hills.applyPalette(palette)
+    clouds.update(dt / 1000, 1 - palette.nightFactor, reducedMotion)
     if (followId !== null) {
       const t = currentTrains.find((tr) => tr.id === followId)
       cam.setFollowTarget(t !== undefined ? { x: t.x, y: t.y } : null)
     }
     cam.update(view.camera, dt)
-    labels.update(view.camera.position)
+    // World units per screen pixel at unit distance: keeps label chips a
+    // constant size on screen at any zoom or screen height.
+    const vpHeight = Math.max(1, container.clientHeight || 1)
+    labels.update(view.camera, (2 * Math.tan((view.camera.fov * Math.PI) / 360)) / vpHeight)
     renderer.render(view.scene, view.camera)
   }
 
+  // Phones render at most 30 frames a second: on a phone without a GPU the
+  // extra frames cost more than they add. Desktop renders every frame.
+  const frameBudgetMs = phone ? 1000 / 30 : 0
+  let lastRendered = -Infinity
   const rafLoop = (now: number): void => {
     if (!running || destroyed) return
-    step(now)
+    if (now - lastRendered >= frameBudgetMs - 0.5) {
+      lastRendered = now
+      step(now)
+    }
     rafId = requestAnimationFrame(rafLoop)
   }
 
@@ -266,6 +293,8 @@ export function createCityApp(container: HTMLElement, options: CityAppOptions): 
       trains.dispose()
       landmarks.dispose()
       labels.dispose()
+      hills.dispose()
+      clouds.dispose()
       view.dispose()
       renderer.dispose()
       if (renderer.domElement.parentElement === container) container.removeChild(renderer.domElement)

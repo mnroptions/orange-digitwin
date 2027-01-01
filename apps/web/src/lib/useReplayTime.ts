@@ -29,6 +29,11 @@ export interface ReplayClock {
   mode: ClockMode
   /** True when the real (non-replay) time is outside the service hours. */
   closedNow: boolean
+  /** True when the page is actually showing replayed content — a pinned `?at=`
+   *  time, or the automatic 09:00 replay while the service is closed. This is
+   *  what the "Go live" control should key off: during real live time there is
+   *  nothing to go back to. */
+  replaying: boolean
   /** The current virtual time. */
   now(): Date
   /** Badge text such as "Replay of 09:00"; null when simply live. */
@@ -92,5 +97,9 @@ export function useReplayTime(): ReplayClock {
   const goLive = useCallback(() => setMode('live'), [])
   const goReplay = useCallback(() => setMode('auto'), [])
 
-  return { mode, closedNow, now, label, goReplay, goLive }
+  // True when the page actually shows replayed content: a pinned ?at= time,
+  // or the automatic 09:00 replay while the service is closed.
+  const replaying = mode === 'fixed' || (mode === 'auto' && closedNow)
+
+  return { mode, closedNow, replaying, now, label, goReplay, goLive }
 }

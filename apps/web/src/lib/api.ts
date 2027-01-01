@@ -136,6 +136,27 @@ export interface ApiOffer {
   anonymous: boolean
 }
 
+/** One recent ticket sale, shown as a live trade on the market ticker. */
+export interface ApiMarketTrade {
+  from: string
+  to: string
+  amount: number
+  at: string
+}
+
+/** One hour of the day so far: how many tickets sold and at what average price. */
+export interface ApiMarketHour {
+  hour: number
+  trades: number
+  avg: number
+}
+
+/** The live market: recent trades and today's price history. */
+export interface ApiMarket {
+  trades: ApiMarketTrade[]
+  history: ApiMarketHour[]
+}
+
 export interface ApiWalletEntry {
   time: string
   amount: number

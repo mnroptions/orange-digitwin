@@ -7,12 +7,24 @@ import type { ApiAdminUser, ApiAuditEntry } from '../lib/api'
 import { useAuth } from '../auth'
 import { NoAccess } from '../components/ui/NoAccess'
 import { Card, PageHeader } from '../components/ui/Card'
-import { Badge, SimBadge } from '../components/ui/Badge'
+import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { SelectField } from '../components/ui/Field'
 import { AsyncSection } from '../components/ui/AsyncSection'
 import { EmptyState } from '../components/ui/States'
 import { formatIndiaDateTime } from '../lib/time'
+
+/** Audit log filters: the sign-ins alone bury the actions a super admin looks for. */
+const AUDIT_FILTERS = [
+  { id: 'all', label: 'All', match: (_action: string): boolean => true },
+  { id: 'sign-ins', label: 'Sign-ins', match: (a: string): boolean => a === 'login' || a === 'logout' },
+  {
+    id: 'changes',
+    label: 'Account & settings',
+    match: (a: string): boolean => a === 'user_create' || a === 'user_delete' || a === 'settings_update' || a === 'alert_ack',
+  },
+  { id: 'resets', label: 'Resets', match: (a: string): boolean => a === 'reset' },
+]
 
 const ROLE_LABELS: Record<Role, string> = {
   passenger: 'Passenger',
@@ -63,6 +75,7 @@ export function Admin() {
   const [pendingReset, setPendingReset] = useState(false)
   const [resetError, setResetError] = useState<string | null>(null)
   const [resetDone, setResetDone] = useState(false)
+  const [auditFilter, setAuditFilter] = useState('all')
   // Synchronous lock so two fast clicks can never start two requests.
   const lockRef = useRef(false)
 
@@ -146,7 +159,6 @@ export function Admin() {
       <PageHeader
         title="Admin"
         subtitle="Accounts, audit log and the demo data reset. Super admin only."
-        actions={<SimBadge />}
       />
 
       <Card title="Accounts">
@@ -241,34 +253,67 @@ export function Admin() {
 
       <Card title="Audit log">
         <AsyncSection query={auditQ}>
-          {(data) =>
-            data.entries.length === 0 ? (
-              <EmptyState title="No entries" text="Actions will be listed here as they happen." />
-            ) : (
-              <ScrollRegion label="Audit log entries, scroll sideways to see every column">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-left text-ink-soft">
-                      <th scope="col" className="py-1.5 pr-4 font-medium">When</th>
-                      <th scope="col" className="py-1.5 pr-4 font-medium">Who</th>
-                      <th scope="col" className="py-1.5 pr-4 font-medium">Action</th>
-                      <th scope="col" className="hidden py-1.5 font-medium lg:table-cell">Target</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.entries.map((entry, i) => (
-                      <tr key={`${entry.time}-${i}`} className="border-b border-border last:border-b-0">
-                        <td className="tnum py-1.5 pr-4 text-ink-soft">{formatIndiaDateTime(entry.time)}</td>
-                        <td className="py-1.5 pr-4 text-ink">{entry.username}</td>
-                        <td className="py-1.5 pr-4 text-ink">{ACTION_LABELS[entry.action] ?? entry.action}</td>
-                        <td className="hidden py-1.5 text-ink-soft lg:table-cell">{entry.target ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </ScrollRegion>
+          {(data) => {
+            const filter = AUDIT_FILTERS.find((f) => f.id === auditFilter) ?? AUDIT_FILTERS[0]
+            const entries = data.entries.filter((entry) => filter.match(entry.action))
+            return (
+              <div>
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  {AUDIT_FILTERS.map((f) => (
+                    <Button
+                      key={f.id}
+                      size="sm"
+                      variant={auditFilter === f.id ? 'secondary' : 'ghost'}
+                      aria-pressed={auditFilter === f.id}
+                      onClick={() => setAuditFilter(f.id)}
+                    >
+                      {f.label} ({data.entries.filter((entry) => f.match(entry.action)).length})
+                    </Button>
+                  ))}
+                </div>
+                {entries.length === 0 ? (
+                  <EmptyState
+                    title={data.entries.length === 0 ? 'No entries' : `No ${filter.label.toLowerCase()} entries yet`}
+                    text={data.entries.length === 0 ? 'Actions will be listed here as they happen.' : 'Pick another filter above.'}
+                  />
+                ) : (
+                  <ScrollRegion label="Audit log entries, scroll sideways to see every column">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-border text-left text-ink-soft">
+                          <th scope="col" className="py-1.5 pr-4 font-medium">When</th>
+                          <th scope="col" className="py-1.5 pr-4 font-medium">Who</th>
+                          <th scope="col" className="py-1.5 pr-4 font-medium">Action</th>
+                          <th scope="col" className="hidden py-1.5 font-medium lg:table-cell">Target</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {entries.map((entry, i) => {
+                          // On phones the date and the time stack, so the column never wraps mid-line.
+                          const [day, time] = formatIndiaDateTime(entry.time).split(', ')
+                          return (
+                            <tr key={`${entry.time}-${i}`} className="border-b border-border last:border-b-0">
+                              <td className="tnum py-1.5 pr-4 text-ink-soft">
+                                <span className="block sm:inline">{day}</span>
+                                <span className="hidden sm:inline">, </span>
+                                <span className="block sm:inline">{time}</span>
+                              </td>
+                              <td className="py-1.5 pr-4 text-ink">{entry.username}</td>
+                              <td className="py-1.5 pr-4 text-ink">{ACTION_LABELS[entry.action] ?? entry.action}</td>
+                              {/* Sign-in targets repeat the Who column, so they read as a dash. */}
+                              <td className="hidden py-1.5 text-ink-soft lg:table-cell">
+                                {entry.action === 'login' || entry.action === 'logout' ? '—' : entry.target ?? '—'}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </ScrollRegion>
+                )}
+              </div>
             )
-          }
+          }}
         </AsyncSection>
       </Card>
 

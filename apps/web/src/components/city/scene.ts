@@ -4,6 +4,9 @@
  * horizon glow, a moon and stars — never a black screen.
  */
 import * as THREE from 'three'
+import { daylightAt } from '../../lib/daylight'
+
+export { daylightAt }
 
 export interface Palette {
   /** Horizon colour of the sky; also the fog colour. */
@@ -30,32 +33,6 @@ export interface Palette {
   ambientIntensity: number
   /** 0 at full day, 1 at full night; drives every glow in the scene. */
   nightFactor: number
-}
-
-const DAY_STOPS: [number, number][] = [
-  [0, 0],
-  [4.5, 0],
-  [6, 0.3],
-  [8, 1],
-  [16.5, 1],
-  [18.5, 0.55],
-  [20, 0.15],
-  [21.5, 0],
-  [24, 0],
-]
-
-/** Daylight factor 0..1 for an hour of the India day (piecewise linear). */
-export function daylightAt(hour: number): number {
-  const h = ((hour % 24) + 24) % 24
-  for (let i = 0; i < DAY_STOPS.length - 1; i += 1) {
-    const [h0, v0] = DAY_STOPS[i]
-    const [h1, v1] = DAY_STOPS[i + 1]
-    if (h >= h0 && h <= h1) {
-      const t = h1 === h0 ? 0 : (h - h0) / (h1 - h0)
-      return v0 + (v1 - v0) * t
-    }
-  }
-  return 0
 }
 
 interface PaletteBase {
@@ -121,25 +98,31 @@ const LIGHT_NIGHT: PaletteBase = {
   ambientIntensity: 0.45,
 }
 
+/**
+ * The dark-theme day: a graded "cool morning" instead of the light-mode pastel
+ * noon. A deeper blue sky, a fresher sage ground and a warmer sun keep the 3D
+ * city its own vivid picture under dark chrome — the 2D map turns dark there,
+ * so the city must too.
+ */
 const DARK_DAY: PaletteBase = {
-  sky: '#a9c3da',
-  skyTop: '#3f72ba',
-  haze: '#eeddc2',
-  ground: '#aabd92',
-  park: '#7fb46b',
-  road: '#9dabbd',
-  border: '#8e9eb2',
-  water: '#6fa8d6',
-  building: '#c6d1e0',
-  roof: '#a25a44',
-  pillar: '#a4b1c2',
-  platform: '#b8c3d2',
-  sun: '#ffe9c4',
-  sunIntensity: 3.2,
-  hemiSky: '#d5e3f2',
-  hemiGround: '#a9b39c',
-  hemiIntensity: 1.75,
-  ambientIntensity: 0.25,
+  sky: '#8db4dd',
+  skyTop: '#2f66ad',
+  haze: '#eed9b6',
+  ground: '#8fb087',
+  park: '#54a352',
+  road: '#7e8ba3',
+  border: '#7f90a8',
+  water: '#3f7fc4',
+  building: '#b8c6da',
+  roof: '#9c5a42',
+  pillar: '#93a2b8',
+  platform: '#a7b6cb',
+  sun: '#ffdca8',
+  sunIntensity: 3.0,
+  hemiSky: '#cddff2',
+  hemiGround: '#87a077',
+  hemiIntensity: 1.55,
+  ambientIntensity: 0.3,
 }
 
 const DARK_NIGHT: PaletteBase = {
@@ -162,6 +145,13 @@ const DARK_NIGHT: PaletteBase = {
   hemiIntensity: 2.0,
   ambientIntensity: 0.5,
 }
+
+/** Golden-hour tints: around sunrise and sunset the palette warms up. */
+const GOLDEN_SKY = new THREE.Color('#e08a5e')
+const GOLDEN_HAZE = new THREE.Color('#f2b47e')
+const GOLDEN_GROUND = new THREE.Color('#c9b28f')
+const GOLDEN_BUILDING = new THREE.Color('#e9cfae')
+const GOLDEN_SUN = new THREE.Color('#ff9d5c')
 
 const tmpColor = new THREE.Color()
 const tmpColorB = new THREE.Color()
@@ -220,10 +210,13 @@ function paintSky(colors: Float32Array, elevations: Float32Array, horizon: THREE
       c = warm.copy(horizon)
     } else {
       const u = (t - 0.5) * 2
-      // Most of the colour change happens near the horizon, like a real sky.
-      c = from.copy(horizon).lerp(to.copy(top), Math.pow(u, 0.5))
-      // A warm haze band hugging the horizon, fading out by a third of the sky.
-      const glow = Math.pow(Math.max(0, 1 - u / 0.35), 2) * 0.4
+      // Most of the colour change happens near the horizon, like a real sky;
+      // the curve is steep so the zenith blue arrives inside the first few
+      // degrees above the horizon, which is all the default view shows.
+      c = from.copy(horizon).lerp(to.copy(top), Math.pow(u, 0.38))
+      // A warm haze band hugging the horizon, fading out close to it so the
+      // band above stays sky blue instead of washing to pale cream.
+      const glow = Math.pow(Math.max(0, 1 - u / 0.22), 2) * 0.4
       if (glow > 0) c.lerp(warm.copy(haze), glow)
     }
     colors[i * 3] = c.r
@@ -306,6 +299,21 @@ export function createScene(options?: { stars?: number }): SceneView {
   moon.name = 'moon'
   scene.add(moon)
 
+  // Sun: a warm disc with a soft halo, the mirror of the moon — the day sky
+  // otherwise stays an empty gradient band from 06:00 to 18:00.
+  const sunDisc = new THREE.Mesh(
+    new THREE.SphereGeometry(150, 20, 20),
+    new THREE.MeshBasicMaterial({ color: '#fff3d6', transparent: true, opacity: 0, fog: false })
+  )
+  sunDisc.name = 'sun-disc'
+  scene.add(sunDisc)
+  const sunHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(420, 20, 20),
+    new THREE.MeshBasicMaterial({ color: '#ffe9c4', transparent: true, opacity: 0, fog: false, depthWrite: false })
+  )
+  sunHalo.name = 'sun-halo'
+  scene.add(sunHalo)
+
   // Stars on a dome, deterministic so tests and users see the same sky.
   const starCount = options?.stars ?? 420
   const rand = mulberry32(20261231)
@@ -331,12 +339,30 @@ export function createScene(options?: { stars?: number }): SceneView {
     applyTime(hour: number, dark: boolean): Palette {
       const t = daylightAt(hour)
       const palette = lerpPalette(dark ? DARK_NIGHT : LIGHT_NIGHT, dark ? DARK_DAY : LIGHT_DAY, t)
+      // Golden hour: near sunrise and sunset the whole palette takes a warm
+      // tint, so dawn and dusk read as golden light instead of muddy grey.
+      const golden = Math.max(0, 1 - Math.abs(t - 0.5) / 0.4)
+      if (golden > 0.01) {
+        palette.sky.lerp(GOLDEN_SKY, golden * 0.45)
+        palette.skyTop.lerp(GOLDEN_SKY, golden * 0.2)
+        palette.haze.lerp(GOLDEN_HAZE, golden * 0.6)
+        // Ground and walls keep their own character: a light warm wash,
+        // not a full repaint, so parks stay green and plaster stays plaster.
+        palette.ground.lerp(GOLDEN_GROUND, golden * 0.22)
+        palette.building.lerp(GOLDEN_BUILDING, golden * 0.25)
+        palette.sun.lerp(GOLDEN_SUN, golden * 0.6)
+        palette.hemiSky.lerp(GOLDEN_HAZE, golden * 0.3)
+      }
       paintSky(skyColors, domeElevations, palette.sky, palette.skyTop, palette.haze)
       ;(domeGeom.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true
       const fog = scene.fog as THREE.Fog
-      fog.color.copy(palette.sky)
-      fog.near = 900 + 600 * t
-      fog.far = 4200 + 1400 * t
+      // The fog colour must equal the dome's horizon band (sky blended 40% into
+      // haze), or a visible seam appears where fogged ground meets the sky.
+      fog.color.copy(palette.sky).lerp(palette.haze, 0.4)
+      // Deeper than the sky band alone: the outer districts and the hill ring
+      // lose colour with distance, so the city sits in its air instead of on a cut-out.
+      fog.near = 600 + 500 * t
+      fog.far = 2600 + 2000 * t
       sun.color.copy(palette.sun)
       sun.intensity = palette.sunIntensity
       sun.castShadow = t > 0.35
@@ -354,6 +380,23 @@ export function createScene(options?: { stars?: number }): SceneView {
       moon.position.set(545 - (sunX - 545) * 1.6, Math.max(600, 9000 - sunY), 581 - (900 - 581) * 1.6)
       ;(moon.material as THREE.MeshBasicMaterial).opacity = palette.nightFactor
       moon.visible = palette.nightFactor > 0.03
+      // The sun disc rides the same arc, on the dome, and fades out at night.
+      const dayFactor = Math.min(1, Math.max(0, 1 - palette.nightFactor))
+      const dirX = sunX - 545
+      const dirY = sunY
+      const dirZ = 900 - 581
+      const dirLen = Math.max(1, Math.hypot(dirX, dirY, dirZ))
+      const sunX2 = 545 + (dirX / dirLen) * 4200
+      const sunY2 = (dirY / dirLen) * 4200
+      const sunZ2 = 581 + (dirZ / dirLen) * 4200
+      sunDisc.position.set(sunX2, sunY2, sunZ2)
+      sunHalo.position.copy(sunDisc.position)
+      ;(sunDisc.material as THREE.MeshBasicMaterial).opacity = dayFactor * 0.95
+      ;(sunDisc.material as THREE.MeshBasicMaterial).color.copy(palette.sun)
+      ;(sunHalo.material as THREE.MeshBasicMaterial).opacity = dayFactor * 0.22
+      ;(sunHalo.material as THREE.MeshBasicMaterial).color.copy(palette.sun)
+      sunDisc.visible = dayFactor > 0.03
+      sunHalo.visible = dayFactor > 0.03
       starMat.opacity = palette.nightFactor * 0.9
       stars.visible = palette.nightFactor > 0.03
       return palette
@@ -367,6 +410,10 @@ export function createScene(options?: { stars?: number }): SceneView {
       domeMat.dispose()
       moon.geometry.dispose()
       ;(moon.material as THREE.MeshBasicMaterial).dispose()
+      sunDisc.geometry.dispose()
+      ;(sunDisc.material as THREE.MeshBasicMaterial).dispose()
+      sunHalo.geometry.dispose()
+      ;(sunHalo.material as THREE.MeshBasicMaterial).dispose()
       starGeom.dispose()
       starMat.dispose()
       scene.clear()

@@ -4,6 +4,10 @@
 
 A digital twin of the city of Nagpur and its metro, with a control room that shows simulated trains moving along the Orange and Aqua lines. Built as a monorepo: `packages/shared` (shared types, map data, simulation), `apps/api` (Hono + PostgreSQL/TimescaleDB backend), `apps/web` (React + Vite frontend).
 
+## Documentation
+
+All project documentation lives in [docs/README.md](docs/README.md) — the index page with links to the architecture, system design, database, API, operations and user guides.
+
 ## Simulated data
 
 **Simulated data.** All fares, passengers, tickets, trains and measurements are simulated for this demo. The app carries a "Simulated data" badge and the footer note: *"Simulation. Not an official service of Maha Metro or the city."*
@@ -63,6 +67,25 @@ docker compose --profile tools run --rm restore backup-20261231-120000.dump   # 
 ```
 
 The restore ends every other connection to the database, drops and recreates it, creates the TimescaleDB extension in version 2.32.2, runs `timescaledb_pre_restore()`, `pg_restore` and `timescaledb_post_restore()` in that order. Any failing step stops the script with an error. The app and the simulator reconnect to the database by themselves afterwards.
+
+## Architecture
+
+How the pieces fit together. The diagrams below are the same ones the public `/architecture` page shows, with a step-by-step tour beside each. They carry their own animation: dots travel along the arrows in step order. Phases 2 to 4 are planned, not built.
+
+**Phase 1 — today**
+<img src="docs/diagrams/phase-1-today.svg" alt="Phase 1, today: browser, HTTPS entry, app, simulator, migrations, database and backup" width="840">
+
+**Phase 2 — live data**
+<img src="docs/diagrams/phase-2-live-data.svg" alt="Phase 2, planned: train, gate and sensor feeds through a message queue and validation" width="840">
+
+**Phase 3 — scale**
+<img src="docs/diagrams/phase-3-scale.svg" alt="Phase 3, planned: load balancer, app instances, cache, read replica, object storage and a CDN" width="840">
+
+**Phase 4 — city platform**
+<img src="docs/diagrams/phase-4-city-platform.svg" alt="Phase 4, planned: stream processing, forecasts, open API, mobile app, single sign-on, monitoring and a second site" width="840">
+
+**The whole platform**
+<img src="docs/diagrams/overall-future.svg" alt="The whole platform: all four phases, with phases 2 to 4 planned, not built" width="840">
 
 ## Map data sources and licences
 

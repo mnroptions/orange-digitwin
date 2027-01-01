@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getStations } from '@twin/shared'
+import { AuthProvider } from '../../auth'
 import { City3D } from './City3D'
 
 // The 3D app module is replaced so no real WebGL renderer is ever created.
@@ -64,6 +65,13 @@ function stubApi(): void {
         json: () => Promise.resolve({ settings: { passengersHigh: 500, powerHigh: 300, pm25High: 75, trafficHigh: 400, ticketsPerTrain: 150 } }),
       })
     }
+    if (path === '/api/auth/me') {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ user: { username: 'demoadmin', role: 'operator' } }),
+      })
+    }
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })
   })
 }
@@ -75,11 +83,15 @@ function stubCanvasContext(value: unknown): void {
 }
 
 function renderCity(atParam: string | null) {
+  // The city's live queries are signed-in only, so the test renders as demoadmin.
+  document.cookie = 'auth_mark=1'
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <City3D atParam={atParam} />
+        <AuthProvider>
+          <City3D atParam={atParam} />
+        </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   )

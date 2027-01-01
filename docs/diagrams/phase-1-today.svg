@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" role="img" aria-labelledby="p1t p1d">
+  <title id="p1t">Phase 1, today: browser, HTTPS entry, app, simulator, migrations, database and backup</title>
+  <desc id="p1d">A block diagram of the system as built: a browser or PWA reaches an HTTPS entry, which serves the app with its API and web layer. A simulator writes readings and migrations apply the schema to PostgreSQL with TimescaleDB, and a nightly backup is kept.</desc>
+  <style>
+    .dg text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    .dg .title { font-size: 26px; font-weight: 700; fill: #241a12; }
+    .dg .sub { font-size: 16px; fill: #57504a; }
+    .dg .lbl { font-size: 17px; font-weight: 600; fill: #241a12; }
+    .dg .note { font-size: 15px; fill: #57504a; }
+    .dg .num { font-size: 15px; font-weight: 700; fill: #ffffff; }
+    .dg .march { stroke-dasharray: 0.6 99.4; stroke-linecap: round; animation: dgMarch1 9s linear infinite; }
+    @keyframes dgMarch1 { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+    .dg .glow { animation: dgGlow1 9s linear infinite; }
+    @keyframes dgGlow1 { 0%, 30%, 100% { opacity: 0; } 6%, 20% { opacity: 0.9; } }
+    @media (prefers-reduced-motion: reduce) { .dg .march, .dg .glow { animation: none; } .dg .glow { opacity: 0; } }
+  </style>
+  <defs>
+    <marker id="ah1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="15" markerHeight="15" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a7a66" />
+    </marker>
+  </defs>
+  <rect width="1200" height="700" fill="#fbf8f1" />
+  <g class="dg">
+    <text x="40" y="52" class="title">Phase 1 — today</text>
+    <text x="40" y="78" class="sub">Exactly what the code has: browser, entry, app, simulator, migrations, database, backup.</text>
+
+    <!-- 1 Browser / PWA -->
+    <g data-step="1">
+      <rect x="60" y="120" width="240" height="86" rx="12" fill="#f8ead9" stroke="#d9b98f" stroke-width="2" />
+      <circle class="glow" cx="92" cy="152" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 0s" />
+      <circle cx="92" cy="152" r="15" fill="#b45309" />
+      <text x="92" y="157" text-anchor="middle" class="num">1</text>
+      <rect x="124" y="138" width="44" height="30" rx="4" fill="none" stroke="#7a4a17" stroke-width="3" />
+      <line x1="124" y1="147" x2="168" y2="147" stroke="#7a4a17" stroke-width="3" />
+      <circle cx="130" cy="142.5" r="1.6" fill="#7a4a17" />
+      <circle cx="136" cy="142.5" r="1.6" fill="#7a4a17" />
+      <line x1="132" y1="156" x2="152" y2="156" stroke="#7a4a17" stroke-width="2.5" />
+      <text x="180" y="190" text-anchor="middle" class="lbl">Browser / PWA</text>
+    </g>
+
+    <!-- 2 HTTPS entry -->
+    <g data-step="2">
+      <rect x="380" y="120" width="220" height="86" rx="12" fill="#f8ead9" stroke="#d9b98f" stroke-width="2" />
+      <circle class="glow" cx="412" cy="152" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 1.5s" />
+      <circle cx="412" cy="152" r="15" fill="#b45309" />
+      <text x="412" y="157" text-anchor="middle" class="num">2</text>
+      <rect x="444" y="150" width="30" height="22" rx="4" fill="#7a4a17" />
+      <path d="M450,150 v-6 a9,9 0 0 1 18,0 v6" fill="none" stroke="#7a4a17" stroke-width="3" />
+      <circle cx="459" cy="160" r="3.5" fill="#f8ead9" />
+      <text x="510" y="190" text-anchor="middle" class="lbl">HTTPS entry</text>
+    </g>
+
+    <!-- 3 App: API + web -->
+    <g data-step="3">
+      <rect x="680" y="120" width="280" height="86" rx="12" fill="#e9efdf" stroke="#a9bf8f" stroke-width="2" />
+      <circle class="glow" cx="712" cy="152" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 3s" />
+      <circle cx="712" cy="152" r="15" fill="#4d7c2a" />
+      <text x="712" y="157" text-anchor="middle" class="num">3</text>
+      <path d="M760,138 q-10,14 0,28 M788,138 q10,14 0,28" fill="none" stroke="#3f5a2e" stroke-width="3" />
+      <line x1="770" y1="138" x2="778" y2="166" stroke="#3f5a2e" stroke-width="3" />
+      <text x="840" y="190" text-anchor="middle" class="lbl">App: API + web</text>
+    </g>
+
+    <!-- 4 Simulator -->
+    <g data-step="4">
+      <rect x="60" y="320" width="240" height="86" rx="12" fill="#efe9df" stroke="#c4b49a" stroke-width="2" />
+      <circle class="glow" cx="92" cy="352" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 4.5s" />
+      <circle cx="92" cy="352" r="15" fill="#8a6d3b" />
+      <text x="92" y="357" text-anchor="middle" class="num">4</text>
+      <circle cx="142" cy="352" r="12" fill="none" stroke="#6b5327" stroke-width="3" />
+      <path d="M138,346 l10,6 l-10,6 z" fill="#6b5327" />
+      <text x="196" y="390" text-anchor="middle" class="lbl">Simulator</text>
+    </g>
+
+    <!-- 5 Migrations -->
+    <g data-step="5">
+      <rect x="60" y="460" width="240" height="86" rx="12" fill="#efe9df" stroke="#c4b49a" stroke-width="2" />
+      <circle class="glow" cx="92" cy="492" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 6s" />
+      <circle cx="92" cy="492" r="15" fill="#8a6d3b" />
+      <text x="92" y="497" text-anchor="middle" class="num">5</text>
+      <path d="M132,486 l14,8 l-14,8 M146,486 l14,8 l-14,8" fill="none" stroke="#6b5327" stroke-width="3" />
+      <text x="196" y="530" text-anchor="middle" class="lbl">Migrations</text>
+    </g>
+
+    <!-- 6 PostgreSQL + TimescaleDB -->
+    <g data-step="6">
+      <rect x="680" y="320" width="280" height="100" rx="12" fill="#e5ebf4" stroke="#a3b7d1" stroke-width="2" />
+      <circle class="glow" cx="712" cy="356" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 7.5s" />
+      <circle cx="712" cy="356" r="15" fill="#2f4a66" />
+      <text x="712" y="361" text-anchor="middle" class="num">6</text>
+      <ellipse cx="768" cy="348" rx="16" ry="6" fill="none" stroke="#2f4a66" stroke-width="3" />
+      <path d="M752,348 v20 a16,6 0 0 0 32,0 v-20" fill="none" stroke="#2f4a66" stroke-width="3" />
+      <path d="M752,358 a16,6 0 0 0 32,0" fill="none" stroke="#2f4a66" stroke-width="2" />
+      <text x="850" y="404" text-anchor="middle" class="lbl">PostgreSQL + TimescaleDB</text>
+    </g>
+
+    <!-- 7 Backup -->
+    <g data-step="7">
+      <rect x="680" y="520" width="280" height="86" rx="12" fill="#efe9df" stroke="#c4b49a" stroke-width="2" />
+      <circle class="glow" cx="712" cy="552" r="21" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 9s" />
+      <circle cx="712" cy="552" r="15" fill="#8a6d3b" />
+      <text x="712" y="557" text-anchor="middle" class="num">7</text>
+      <rect x="748" y="540" width="26" height="22" rx="3" fill="none" stroke="#6b5327" stroke-width="3" />
+      <path d="M761,536 v14 m-5,-5 l5,5 l5,-5" fill="none" stroke="#6b5327" stroke-width="3" />
+      <text x="840" y="590" text-anchor="middle" class="lbl">Backup, kept 14 days</text>
+    </g>
+
+    <!-- arrows -->
+    <g fill="none" stroke="#8a7a66" stroke-width="5" marker-end="url(#ah1)">
+      <path d="M300,163 H368" />
+      <path d="M600,163 H668" />
+      <path d="M820,206 V308" />
+      <path d="M300,363 H668" />
+      <path d="M300,503 C480,503 520,430 668,404" />
+      <path d="M820,420 V508" />
+    </g>
+    <g fill="none" stroke="#c2410c" stroke-width="8">
+      <path class="march" style="animation-delay: 0s" pathLength="100" d="M300,163 H368" />
+      <path class="march" style="animation-delay: 1.5s" pathLength="100" d="M600,163 H668" />
+      <path class="march" style="animation-delay: 3s" pathLength="100" d="M820,206 V308" />
+      <path class="march" style="animation-delay: 4.5s" pathLength="100" d="M300,363 H668" />
+      <path class="march" style="animation-delay: 6s" pathLength="100" d="M300,503 C480,503 520,430 668,404" />
+      <path class="march" style="animation-delay: 7.5s" pathLength="100" d="M820,420 V508" />
+    </g>
+    <g class="note">
+      <text x="334" y="146" text-anchor="middle">request</text>
+      <text x="634" y="146" text-anchor="middle">TLS</text>
+      <text x="836" y="262" text-anchor="start">queries</text>
+      <text x="484" y="348" text-anchor="middle">readings each 10 s</text>
+      <text x="450" y="440" text-anchor="middle">schema</text>
+      <text x="836" y="470" text-anchor="start">nightly dump</text>
+    </g>
+  </g>
+</svg>

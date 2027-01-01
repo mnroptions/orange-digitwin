@@ -1,13 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
+import { trainsAt } from '@twin/shared'
 import { ApiError, apiFetch, describeError, type ApiDeparture, type ApiReadingPoint, type ApiStation } from '../lib/api'
 import { Card, PageHeader } from '../components/ui/Card'
-import { Badge, SimBadge } from '../components/ui/Badge'
+import { Badge } from '../components/ui/Badge'
 import { LineBadges, LineDot } from '../components/ui/LineBadge'
 import { AsyncSection } from '../components/ui/AsyncSection'
 import { EmptyState, ErrorState } from '../components/ui/States'
 import { TrendChart } from '../components/ui/TrendChart'
+import { Sparkline } from '../components/ui/Sparkline'
+import { MetricIcon } from '../components/ui/MetricIcon'
+import { StationPosition } from '../components/StationPosition'
 import { formatIndiaTime } from '../lib/time'
 import { fmtNumber } from '../lib/format'
 
@@ -16,6 +20,18 @@ type Range = '24h' | '7d'
 const RANGE_META: Record<Range, { label: string; bucket: 'hour' | 'day'; timeFormat: 'time' | 'date' }> = {
   '24h': { label: 'last 24 hours', bucket: 'hour', timeFormat: 'time' },
   '7d': { label: 'last 7 days', bucket: 'day', timeFormat: 'date' },
+}
+
+/** Peak and mean of one metric's readings, or nulls when there are none. */
+function summarize(points: ApiReadingPoint[]): { peak: number | null; mean: number | null } {
+  if (points.length === 0) return { peak: null, mean: null }
+  let peak = points[0].v
+  let sum = 0
+  for (const p of points) {
+    sum += p.v
+    if (p.v > peak) peak = p.v
+  }
+  return { peak, mean: sum / points.length }
 }
 
 /** The readings URL for one metric; the 7-day window asks the API for 7 days of data. */
@@ -31,6 +47,13 @@ export function StationDetail() {
   const { id } = useParams<{ id: string }>()
   const stationId = id ?? ''
   const [range, setRange] = useState<Range>('24h')
+  // The departure board ticks every 30 s so its countdowns stay truthful without
+  // re-rendering the page every second.
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   const stationQ = useQuery({
     queryKey: ['station', stationId],
@@ -93,7 +116,6 @@ export function StationDetail() {
         <PageHeader
           title={station?.name ?? 'Station'}
           subtitle={station !== undefined ? `${station.nameMr} · ${station.lines.length > 1 ? 'Interchange station' : 'Single-line station'}` : undefined}
-          actions={<SimBadge />}
         />
       </div>
       {station !== undefined && (
@@ -111,18 +133,51 @@ export function StationDetail() {
                 if (data.departures.length === 0) {
                   return <p className="py-4 text-sm text-ink-soft">No departures scheduled right now.</p>
                 }
+                // Trains whose next stop is this station, straight from the timetable:
+                // one line that says whether a train is at the platform or on its way.
+                const approaching = trainsAt(now).filter((t) => t.nextStationId === stationId)
+                const atPlatform = approaching.filter((t) => t.status === 'stopped').length
+                const awayMins = approaching
+                  .flatMap((t) => {
+                    if (t.status === 'stopped' || t.nextArrival === null) return []
+                    const m = Math.ceil((Date.parse(t.nextArrival) - now.getTime()) / 60_000)
+                    return m > 0 ? [m] : []
+                  })
+                  .sort((a, b) => a - b)
                 return (
-                  <ul className="flex flex-col gap-2">
-                    {data.departures.map((d, i) => (
-                      <li key={`${d.line}-${d.towards}-${i}`} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-bg px-3 py-2">
-                        <span className="flex items-center gap-2 text-sm text-ink">
-                          <LineDot line={d.line} />
-                          towards {d.towards}
-                        </span>
-                        <span className="tnum text-sm font-medium text-ink">{formatIndiaTime(d.time)}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    {approaching.length > 0 && (
+                      <p className="mb-2 text-xs text-ink-soft">
+                        {approaching.length === 1 ? 'One train' : `${approaching.length} trains`} approaching
+                        {atPlatform > 0 ? ` · ${atPlatform} at the platform` : ''}
+                        {awayMins.length > 0 ? ` · soonest in ${awayMins[0]} min` : ''}
+                      </p>
+                    )}
+                    <ul className="flex flex-col gap-2">
+                      {data.departures.map((d, i) => {
+                        const mins = Math.max(0, Math.ceil((Date.parse(d.time) - now.getTime()) / 60_000))
+                        return (
+                          <li
+                            key={`${d.line}-${d.towards}-${i}`}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+                              i === 0 ? 'border-accent/60 bg-accent-soft' : 'border-border bg-bg'
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2 text-sm text-ink" title={`towards ${d.towards}`}>
+                              <LineDot line={d.line} />
+                              <span className="line-clamp-2">towards {d.towards}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-2">
+                              <span className="tnum rounded-full border border-border bg-surface px-2 py-0.5 text-xs text-ink-soft">
+                                {mins === 0 ? 'Due now' : `in ${mins} min`}
+                              </span>
+                              <span className="tnum text-sm font-medium text-ink">{formatIndiaTime(d.time)}</span>
+                            </span>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </>
                 )
               }}
             </AsyncSection>
@@ -130,16 +185,32 @@ export function StationDetail() {
 
           {station !== undefined && (
             <Card title="Live figures">
-              <dl className="flex flex-col gap-2 text-sm">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-ink-soft">Passengers</dt>
-                  <dd className="tnum font-medium text-ink">{station.passengers === null ? '—' : fmtNumber(station.passengers)}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-ink-soft">Power</dt>
-                  <dd className="tnum font-medium text-ink">{station.power_kw === null ? '—' : `${fmtNumber(station.power_kw)} kW`}</dd>
-                </div>
-              </dl>
+              <div className="flex flex-col gap-3 text-sm">
+                {([
+                  {
+                    label: 'Passengers',
+                    metric: 'passengers',
+                    value: station.passengers === null ? '—' : fmtNumber(station.passengers),
+                    points: passengersQ.data?.points.map((p) => p.v) ?? [],
+                    color: 'var(--c-line-orange)',
+                  },
+                  {
+                    label: 'Power',
+                    metric: 'power_kw',
+                    value: station.power_kw === null ? '—' : `${fmtNumber(station.power_kw)} kW`,
+                    points: powerQ.data?.points.map((p) => p.v) ?? [],
+                    color: 'var(--c-accent)',
+                  },
+                ] as const).map((f) => (
+                  <div key={f.metric} className="flex items-center gap-2.5">
+                    <MetricIcon metric={f.metric} className="h-4 w-4 shrink-0 text-ink-faint" />
+                    <span className="text-ink-soft">{f.label}</span>
+                    <span className="tnum ml-auto font-medium text-ink">{f.value}</span>
+                    <Sparkline values={f.points} color={f.color} className="h-6 w-20 shrink-0" />
+                  </div>
+                ))}
+                <p className="text-xs text-ink-faint">The small lines show the last 24 hours.</p>
+              </div>
             </Card>
           )}
         </div>
@@ -198,7 +269,53 @@ export function StationDetail() {
               </AsyncSection>
             </Card>
           </div>
+
+          {/* The charts only fill the upper half of the column; the summary of the
+              selected range keeps the column balanced and answers "how was this
+              station over these days" without reading the curves. */}
+          <Card title="Range summary" className="mt-4">
+            {passengersQ.data === undefined && powerQ.data === undefined ? (
+              <p className="py-2 text-sm text-ink-soft">Waiting for the readings…</p>
+            ) : (
+              (() => {
+                const p = summarize(passengersQ.data?.points ?? [])
+                const w = summarize(powerQ.data?.points ?? [])
+                const cells = [
+                  { label: 'Peak passengers', value: p.peak === null ? '—' : fmtNumber(Math.round(p.peak)), unit: 'people' },
+                  { label: 'Mean passengers', value: p.mean === null ? '—' : fmtNumber(Math.round(p.mean)), unit: 'people' },
+                  { label: 'Peak power', value: w.peak === null ? '—' : fmtNumber(Math.round(w.peak * 10) / 10), unit: 'kW' },
+                  { label: 'Mean power', value: w.mean === null ? '—' : fmtNumber(Math.round(w.mean * 10) / 10), unit: 'kW' },
+                ]
+                const readings = (passengersQ.data?.points.length ?? 0) + (powerQ.data?.points.length ?? 0)
+                return (
+                  <>
+                    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {cells.map((c) => (
+                        <div key={c.label} className="rounded-lg border border-border bg-bg px-3 py-2">
+                          <dt className="text-xs font-medium uppercase tracking-wide text-ink-faint">{c.label}</dt>
+                          <dd className="tnum mt-1 text-sm font-semibold text-ink">
+                            {c.value} <span className="text-xs font-normal text-ink-soft">{c.unit}</span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <p className="mt-3 text-xs text-ink-faint">
+                      {fmtNumber(readings)} readings in {rangeMeta.label}.
+                    </p>
+                  </>
+                )
+              })()
+            )}
+          </Card>
         </div>
+
+        {station !== undefined && (
+          <div className="lg:col-span-3">
+            <Card title="Position on the line">
+              <StationPosition stationId={stationId} now={now} />
+            </Card>
+          </div>
+        )}
       </div>
 
     </div>

@@ -13,6 +13,16 @@ const QUICK_JOURNEYS: Array<{ from: string; to: string }> = [
   { from: 'khapri', to: 'automotive-square' },
 ]
 
+/** The invented fare of the brief, shown so the price never looks arbitrary. */
+const FARE_BANDS: Array<[string, number]> = [
+  ['up to 3 km', 10],
+  ['up to 6 km', 15],
+  ['up to 9 km', 20],
+  ['up to 12 km', 25],
+  ['up to 18 km', 30],
+  ['more', 35],
+]
+
 const SORTED_STATIONS = getStations()
   .filter((s) => s.lines.length > 0)
   .sort((a, b) => a.name.localeCompare(b.name))
@@ -60,12 +70,14 @@ export function StationPicker({ from, to, onChange }: StationPickerProps) {
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="flex flex-col gap-3">
+      {/* min-w-0 keeps the grid columns from being forced wide by the selects
+          on phones: the track is sized by the page, not by the options. */}
+      <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-end gap-2">
           <SelectField
             label="From"
             id="pick-from"
-            className="flex-1"
+            className="min-w-0 flex-1"
             value={from}
             onChange={(e) => {
               const value = e.target.value
@@ -96,7 +108,7 @@ export function StationPicker({ from, to, onChange }: StationPickerProps) {
           <SelectField
             label="To"
             id="pick-to"
-            className="flex-1"
+            className="min-w-0 flex-1"
             value={to}
             onChange={(e) => {
               const value = e.target.value
@@ -147,36 +159,62 @@ export function StationPicker({ from, to, onChange }: StationPickerProps) {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-ink-soft">Quick journeys:</span>
-          {QUICK_JOURNEYS.map(({ from: qf, to: qt }) => (
-            <Button
-              key={`${qf}-${qt}`}
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                onChange(qf, qt)
-                setArmed(null)
-                setSearch('')
-              }}
-            >
-              {nameOf(qf)} → {nameOf(qt)}
-            </Button>
-          ))}
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 text-sm text-ink-soft">Quick journeys:</span>
+          {/* One scrolling row on phones; on wider screens the chips wrap, so
+              no chip is ever cut at the column edge. */}
+          <div
+            role="group"
+            aria-label="Quick journeys"
+            className="chip-scroll flex min-w-0 flex-1 flex-wrap items-center gap-2 pb-1 max-sm:flex-nowrap max-sm:overflow-x-auto"
+          >
+            {QUICK_JOURNEYS.map(({ from: qf, to: qt }) => (
+              <Button
+                key={`${qf}-${qt}`}
+                variant="secondary"
+                size="sm"
+                className="shrink-0 whitespace-nowrap"
+                onClick={() => {
+                  onChange(qf, qt)
+                  setArmed(null)
+                  setSearch('')
+                }}
+              >
+                {nameOf(qf)} → {nameOf(qt)}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {/* The fare table fills the space under the controls so the column ends
+            level with the map beside it, and tells the invented fare before buying. */}
+        <div className="rounded-lg border border-border px-3 py-2">
+          <p className="text-xs font-medium text-ink">Fare by distance (invented, play money)</p>
+          <ul className="mt-1 grid grid-cols-2 gap-x-4 text-xs text-ink-soft sm:grid-cols-3">
+            {FARE_BANDS.map(([limit, amount]) => (
+              <li key={limit} className="flex justify-between gap-2">
+                <span>{limit}</span>
+                <span className="tnum text-ink">₹{amount}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         <p className="text-sm text-ink-soft">
           {armed === 'to' ? 'Tap a station on the map to set To.' : 'Tap a station on the map to set From.'}
         </p>
-        <svg
-          viewBox={metroViewBox(50)}
-          preserveAspectRatio="xMidYMid meet"
-          role="group"
-          aria-label="Line map: tap a station to choose it"
-          className={clsx('mx-auto block h-64 w-full max-w-full rounded-lg border border-border bg-bg p-2 md:h-72')}
-        >
+        {/* The svg sits absolutely inside a sized box: its intrinsic aspect ratio
+            must not widen the grid column on phones. */}
+        <div className="relative mx-auto h-64 w-full max-w-full md:h-72">
+          <svg
+            viewBox={metroViewBox(50)}
+            preserveAspectRatio="xMidYMid meet"
+            role="group"
+            aria-label="Line map: tap a station to choose it"
+            className={clsx('absolute inset-0 block h-full w-full rounded-lg border border-border bg-bg p-2')}
+          >
           {LINES.map((line) => (
             <polyline
               key={line.id}
@@ -212,7 +250,8 @@ export function StationPicker({ from, to, onChange }: StationPickerProps) {
               </g>
             )
           })}
-        </svg>
+          </svg>
+        </div>
       </div>
     </div>
   )

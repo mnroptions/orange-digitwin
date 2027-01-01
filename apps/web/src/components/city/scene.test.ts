@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { createScene, daylightAt } from './scene'
+import { nightFactorAt } from '../../lib/daylight'
 import { buildTerrain } from './terrain'
 import { buildBlocks } from './blocks'
 import { buildLines } from './lines'
 import { buildTrainLayer } from './trains'
 import { buildLandmarks } from './landmarks'
+import { buildHills } from './hills'
 
 describe('daylightAt', () => {
   it('is dark at night and bright at noon', () => {
@@ -18,7 +20,8 @@ describe('daylightAt', () => {
     expect(daylightAt(6)).toBeCloseTo(0.3)
     expect(daylightAt(7)).toBeCloseTo(0.65)
     expect(daylightAt(18.5)).toBeCloseTo(0.55)
-    expect(daylightAt(20)).toBeCloseTo(0.15)
+    expect(daylightAt(20)).toBeCloseTo(0.12)
+    expect(daylightAt(21)).toBe(0)
     expect(daylightAt(21.5)).toBe(0)
   })
 
@@ -26,6 +29,12 @@ describe('daylightAt', () => {
     expect(daylightAt(24)).toBe(0)
     expect(daylightAt(30)).toBeCloseTo(daylightAt(6))
     expect(daylightAt(-6)).toBeCloseTo(daylightAt(18))
+  })
+
+  it('mirrors the daylight factor as the night factor', () => {
+    expect(nightFactorAt(12)).toBe(0)
+    expect(nightFactorAt(21)).toBe(1)
+    expect(nightFactorAt(9)).toBeCloseTo(1 - daylightAt(9))
   })
 })
 
@@ -83,7 +92,8 @@ describe('draw-call budget', () => {
     const lines = buildLines()
     const trains = buildTrainLayer()
     const landmarks = buildLandmarks()
-    view.scene.add(terrain.group, blocks.mesh, blocks.windowMesh, blocks.roofMesh, lines.group, trains.mesh, landmarks.group)
+    const hills = buildHills()
+    view.scene.add(terrain.group, blocks.mesh, blocks.windowMesh, blocks.roofMesh, lines.group, trains.mesh, landmarks.group, hills.mesh)
 
     let meshes = 0
     let lineSegments = 0
@@ -91,11 +101,12 @@ describe('draw-call budget', () => {
       if (obj instanceof THREE.Mesh) meshes += 1
       if (obj instanceof THREE.LineSegments) lineSegments += 1
     })
-    // ground, roads, water, blocks, block windows, roofs, moon, sky dome,
-    // 2 decks, pillars, platforms, trains, 3 landmark meshes, tree trunks and
-    // canopies = 19 meshes; the dashed city border = 1 LineSegments.
+    // ground, roads, lane markings, water, blocks, block windows, roofs, moon,
+    // sun disc and halo, sky dome, 2 decks, pillars, platforms, trains,
+    // 3 landmark meshes, tree trunks and canopies, the horizon hills ring
+    // = 23 meshes; the dashed city border = 1 LineSegments.
     // Glow points and label sprites are single draws each.
-    expect(meshes).toBe(19)
+    expect(meshes).toBe(23)
     expect(lineSegments).toBe(1)
   })
 

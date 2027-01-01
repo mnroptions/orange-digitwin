@@ -25,6 +25,7 @@ import { connectLiveFeed, applyLiveReadings } from '../../lib/live'
 import { Logo } from '../Logo'
 import { LoadingState } from '../ui/States'
 import { Button } from '../ui/Button'
+import { SimBadge } from '../ui/Badge'
 import { ColorModeButtons } from './ColorModeButtons'
 import { SkipLink } from './SkipLink'
 import { MoreMenu } from './MoreMenu'
@@ -128,6 +129,10 @@ export function AppShell() {
           <Logo size={28} />
           <span className="text-sm font-semibold tracking-tight text-ink">Orange DigiTwin</span>
         </div>
+        {/* The data-source badge lives once, in the shell — on every page. */}
+        <div className="border-b border-border px-4 py-2">
+          <SimBadge />
+        </div>
         <nav aria-label="Main" className="flex flex-1 flex-col gap-1 p-3">
           {items.map(({ to, label, Icon }) => (
             <NavLink key={to} to={to} className={navLinkClass}>
@@ -161,15 +166,17 @@ export function AppShell() {
         {/* Phone bar: the short mark alone — the wordmark would wrap at 375px.
             Colour mode lives in Settings on phones. */}
         <header className="flex items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2 md:hidden">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Logo size={24} />
             <span className="sr-only">Orange DigiTwin</span>
+            {/* Phones carry the badge in the top bar (no sidebar here). */}
+            <SimBadge />
           </div>
           <div className="flex items-center gap-1">
             <Link
               to="/wallet"
               aria-label={`Wallet balance ${walletLabel}`}
-              className="flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-semibold text-ink"
+              className="flex items-center gap-1 rounded-full bg-surface-2 px-3 py-2 text-xs font-semibold text-ink"
             >
               <WalletIcon size={14} aria-hidden="true" />
               <span className="tnum">{walletLabel}</span>
@@ -188,7 +195,9 @@ export function AppShell() {
             : 'mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-4 md:px-6 md:pb-6 md:pt-6'}
         >
           <Outlet />
-          <footer className="mt-10 border-t border-border pt-4 text-center text-sm text-ink-faint">
+          {/* On the full-bleed map and city pages the content reaches the footer:
+              no gap, so the picture runs edge to edge. */}
+          <footer className={fullBleed ? 'border-t border-border pt-3 text-center text-sm text-ink-faint' : 'mt-10 border-t border-border pt-4 text-center text-sm text-ink-faint'}>
             Simulation. Not an official service of Maha Metro or the city.
           </footer>
         </main>

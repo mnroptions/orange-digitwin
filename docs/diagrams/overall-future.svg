@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" role="img" aria-labelledby="pt t d">
+  <title id="pt">The whole platform: all four phases together</title>
+  <desc id="pd">Phase 1 is built today. Phases 2 to 4 are planned, not built: live data feeds, scale, and a city platform with monitoring and a second site.</desc>
+  <style>
+    .dg text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    .dg .title { font-size: 26px; font-weight: 700; fill: #241a12; }
+    .dg .sub { font-size: 16px; fill: #57504a; }
+    .dg .head { font-size: 18px; font-weight: 700; fill: #241a12; }
+    .dg .chip { font-size: 15px; fill: #241a12; }
+    .dg .note { font-size: 16px; fill: #57504a; }
+    .dg .badge { font-size: 15px; font-weight: 700; fill: #7c2d12; }
+    .dg .march { stroke-dasharray: 0.6 99.4; stroke-linecap: round; animation: dgMarch5 9s linear infinite; }
+    @keyframes dgMarch5 { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+    .dg .glow { animation: dgGlow5 9s linear infinite; }
+    @keyframes dgGlow5 { 0%, 30%, 100% { opacity: 0; } 6%, 20% { opacity: 0.9; } }
+    @media (prefers-reduced-motion: reduce) { .dg .march, .dg .glow { animation: none; } .dg .glow { opacity: 0; } }
+  </style>
+  <defs>
+    <marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="15" markerHeight="15" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a7a66" />
+    </marker>
+  </defs>
+  <rect width="1200" height="700" fill="#fbf8f1" />
+  <g class="dg">
+    <text x="40" y="52" class="title">The whole platform — all four phases</text>
+    <text x="40" y="78" class="sub">Phase 1 is built today; phases 2 to 4 are planned, not built.</text>
+
+    <!-- Phase 1 box -->
+    <g data-step="1">
+      <rect x="60" y="110" width="340" height="190" rx="14" fill="#f8ead9" stroke="#d9b98f" stroke-width="2.5" />
+      <rect class="glow" x="54" y="104" width="352" height="202" rx="18" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 0s" />
+      <text x="84" y="146" class="head">Phase 1 — today</text>
+      <g>
+        <rect x="84" y="162" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#d9b98f" stroke-width="1.5" />
+        <text x="230" y="183" text-anchor="middle" class="chip">Browser, HTTPS entry, app</text>
+        <rect x="84" y="202" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#d9b98f" stroke-width="1.5" />
+        <text x="230" y="223" text-anchor="middle" class="chip">Simulator writes readings</text>
+        <rect x="84" y="242" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#d9b98f" stroke-width="1.5" />
+        <text x="230" y="263" text-anchor="middle" class="chip">Migrations, nightly backup</text>
+      </g>
+    </g>
+
+    <!-- Phase 2 box -->
+    <g data-step="2">
+      <rect x="430" y="110" width="340" height="190" rx="14" fill="#e9efdf" stroke="#a9bf8f" stroke-width="2.5" />
+      <rect class="glow" x="424" y="104" width="352" height="202" rx="18" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 1.5s" />
+      <text x="454" y="146" class="head">Phase 2 — live data</text>
+      <rect x="620" y="94" width="130" height="30" rx="15" fill="#fde8d7" stroke="#c2410c" stroke-width="1.5" />
+      <text x="685" y="114" text-anchor="middle" class="badge">Planned, not built</text>
+      <g>
+        <rect x="454" y="162" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a9bf8f" stroke-width="1.5" />
+        <text x="600" y="183" text-anchor="middle" class="chip">Train, gate, sensor adapters</text>
+        <rect x="454" y="202" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a9bf8f" stroke-width="1.5" />
+        <text x="600" y="223" text-anchor="middle" class="chip">Message queue</text>
+        <rect x="454" y="242" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a9bf8f" stroke-width="1.5" />
+        <text x="600" y="263" text-anchor="middle" class="chip">Validation before storage</text>
+      </g>
+    </g>
+
+    <!-- Phase 3 box -->
+    <g data-step="3">
+      <rect x="800" y="110" width="340" height="190" rx="14" fill="#e5ebf4" stroke="#a3b7d1" stroke-width="2.5" />
+      <rect class="glow" x="794" y="104" width="352" height="202" rx="18" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 3s" />
+      <text x="824" y="146" class="head">Phase 3 — scale</text>
+      <rect x="990" y="94" width="130" height="30" rx="15" fill="#fde8d7" stroke="#c2410c" stroke-width="1.5" />
+      <text x="1055" y="114" text-anchor="middle" class="badge">Planned, not built</text>
+      <g>
+        <rect x="824" y="162" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a3b7d1" stroke-width="1.5" />
+        <text x="970" y="183" text-anchor="middle" class="chip">CDN and load balancer</text>
+        <rect x="824" y="202" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a3b7d1" stroke-width="1.5" />
+        <text x="970" y="223" text-anchor="middle" class="chip">App instances and cache</text>
+        <rect x="824" y="242" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a3b7d1" stroke-width="1.5" />
+        <text x="970" y="263" text-anchor="middle" class="chip">Read replica, object storage</text>
+      </g>
+    </g>
+
+    <!-- Phase 4 box -->
+    <g data-step="4">
+      <rect x="430" y="400" width="340" height="200" rx="14" fill="#e9efdf" stroke="#a9bf8f" stroke-width="2.5" />
+      <rect class="glow" x="424" y="394" width="352" height="212" rx="18" fill="none" stroke="#f59e0b" stroke-width="4" opacity="0" style="animation-delay: 4.5s" />
+      <text x="454" y="436" class="head">Phase 4 — city platform</text>
+      <rect x="620" y="384" width="130" height="30" rx="15" fill="#fde8d7" stroke="#c2410c" stroke-width="1.5" />
+      <text x="685" y="404" text-anchor="middle" class="badge">Planned, not built</text>
+      <g>
+        <rect x="454" y="452" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a9bf8f" stroke-width="1.5" />
+        <text x="600" y="473" text-anchor="middle" class="chip">Stream processing, forecasts</text>
+        <rect x="454" y="492" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a9bf8f" stroke-width="1.5" />
+        <text x="600" y="513" text-anchor="middle" class="chip">Open API, mobile, sign-on</text>
+        <rect x="454" y="532" width="292" height="32" rx="8" fill="#fbf8f1" stroke="#a9bf8f" stroke-width="1.5" />
+        <text x="600" y="553" text-anchor="middle" class="chip">Monitoring, second site</text>
+      </g>
+    </g>
+
+    <!-- how to read -->
+    <g>
+      <rect x="60" y="400" width="340" height="200" rx="14" fill="#efe9df" stroke="#c4b49a" stroke-width="2" />
+      <text x="84" y="436" class="head">How to read this</text>
+      <text x="84" y="470" class="note">Numbers mark the order of steps.</text>
+      <text x="84" y="500" class="note">Dots travel along the arrows</text>
+      <text x="84" y="524" class="note">in that same order.</text>
+      <text x="84" y="554" class="note">Phases 2 to 4 are planned, not built.</text>
+    </g>
+
+    <!-- arrows -->
+    <g fill="none" stroke="#8a7a66" stroke-width="5" marker-end="url(#ah5)">
+      <path d="M400,205 H418" />
+      <path d="M770,205 H788" />
+      <path d="M970,300 C940,350 840,370 778,394" />
+    </g>
+    <g fill="none" stroke="#c2410c" stroke-width="8">
+      <path class="march" style="animation-delay: 0s" pathLength="100" d="M400,205 H418" />
+      <path class="march" style="animation-delay: 1.5s" pathLength="100" d="M770,205 H788" />
+      <path class="march" style="animation-delay: 3s" pathLength="100" d="M970,300 C940,350 840,370 778,394" />
+    </g>
+  </g>
+</svg>

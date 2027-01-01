@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router'
+import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { getSites, getStations } from '@twin/shared'
 import { useAuth } from '../auth'
 import { Logo } from '../components/Logo'
@@ -19,7 +19,9 @@ const demoAccounts = [
 export function Login() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
-  const [username, setUsername] = useState('')
+  // Demo account cards on the landing page link here with ?user=<name> pre-filled.
+  const [searchParams] = useSearchParams()
+  const [username, setUsername] = useState(() => searchParams.get('user') ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -46,7 +48,8 @@ export function Login() {
       {/* Brand panel on large screens: the city at night behind the wordmark. */}
       <aside className="relative isolate hidden overflow-hidden bg-ink lg:flex lg:w-2/5 lg:flex-col lg:justify-end">
         <CityScene phase="night" />
-        <div className="absolute inset-0 bg-gradient-to-t from-ink-deep/90 via-ink-deep/30 to-transparent" aria-hidden="true" />
+        {/* Strong enough at heading height that white text never sits on the light train. */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0d1424]/95 via-[#0d1424]/60 to-transparent" aria-hidden="true" />
         <div className="relative px-10 pb-12">
           <div className="flex items-center gap-3">
             <Logo size={30} />

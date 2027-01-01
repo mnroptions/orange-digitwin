@@ -21,7 +21,7 @@ interface Call {
   body?: string
 }
 
-function stubFetch(calls: Call[]): void {
+function stubFetch(calls: Call[], walletBalance = 500): void {
   document.cookie = 'auth_mark=1; path=/'
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
     calls.push({ method: init?.method ?? 'GET', path, body: typeof init?.body === 'string' ? init.body : undefined })
@@ -50,7 +50,7 @@ function stubFetch(calls: Call[]): void {
       return Promise.resolve({ ok: true, status: 201, json: () => Promise.resolve({ ticket, balance: 440 }) })
     }
     if (path === '/api/wallet') {
-      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ balance: 500, entries: [] }) })
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ balance: walletBalance, entries: [] }) })
     }
     return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ error: 'Not found' }) })
   })
@@ -87,7 +87,15 @@ describe('tickets page', () => {
     const buyButtons = screen.getAllByRole('button', { name: 'Buy' })
     const journeyBuy = buyButtons[0] as HTMLElement
     fireEvent.click(journeyBuy)
-    fireEvent.click(journeyBuy) // the second click must not start another request
+
+    // The confirmation sheet opens before any payment: fare and balance before → after.
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm purchase' })
+    expect(within(dialog).getByText('₹30')).toBeTruthy()
+    expect(within(dialog).getByText('₹470')).toBeTruthy()
+
+    const confirm = within(dialog).getByRole('button', { name: 'Confirm and pay' })
+    fireEvent.click(confirm)
+    fireEvent.click(confirm) // the second click must not start another request
 
     await waitFor(() => {
       const posts = calls.filter((c) => c.method === 'POST' && c.path === '/api/tickets')
@@ -96,6 +104,33 @@ describe('tickets page', () => {
       expect(posts[0]?.body).toContain('khapri')
     })
     await screen.findByText('Ticket bought. It is in your tickets below.')
+  })
+
+  it('cancels the purchase from the confirmation sheet without paying', async () => {
+    const calls: Call[] = []
+    stubFetch(calls)
+    renderTickets()
+
+    await chooseJourney()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Buy' })[0] as HTMLElement)
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm purchase' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/tickets').length).toBe(0)
+  })
+
+  it('disables the confirm button when the wallet cannot cover the fare', async () => {
+    const calls: Call[] = []
+    stubFetch(calls, 20)
+    renderTickets()
+
+    await chooseJourney()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Buy' })[0] as HTMLElement)
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm purchase' })
+
+    expect(within(dialog).getByRole('button', { name: 'Confirm and pay' }).hasAttribute('disabled')).toBe(true)
+    expect(within(dialog).getByText(/Top up your wallet/)).toBeTruthy()
   })
 
   it('swaps the From and To stations', async () => {

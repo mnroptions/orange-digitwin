@@ -4,16 +4,17 @@ import { getLines } from '@twin/shared'
 
 /**
  * The key of the map symbols. Collapsed by default on small screens so it never
- * covers the map on a phone; opened with the Legend button.
+ * covers the map on a phone; opened with the Legend button. The default position
+ * hides it on phones, where the bottom row carries a compact instance instead.
  */
-export function MapLegend() {
+export function MapLegend({ className = 'absolute bottom-2 right-2 z-10 max-w-[calc(100%-16px)]' }: { className?: string }) {
   const [open, setOpen] = useState(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true
     return window.matchMedia('(min-width: 768px)').matches
   })
   const lines = getLines()
   return (
-    <div className="absolute bottom-2 right-2 max-w-[calc(100%-16px)] rounded-lg border border-border bg-surface/95 p-2 text-xs shadow-sm">
+    <div className={`rounded-lg border border-border bg-surface/95 p-2 text-xs shadow-sm ${className}`}>
       <button
         type="button"
         aria-expanded={open}

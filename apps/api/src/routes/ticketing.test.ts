@@ -919,3 +919,33 @@ describe('revenue', () => {
     expect(res.status).toBe(400)
   })
 })
+
+describe('market', () => {
+  it('shows the latest trades and the fare history of the day', async () => {
+    const ticketId = randomUUID()
+    await insertTestTicket({
+      id: ticketId, userId: passengerId, from: FROM, to: TO, amount: 18, status: 'valid',
+      code: 'TMARKET1', trainId: 'market-test-train', departsOffsetMs: -3600_000, arrivesOffsetMs: -1800_000,
+    })
+    const res = await get('/api/market')
+    expect(res.status).toBe(200)
+    const body = await jsonOf(res)
+
+    const trades = body.trades as Array<Record<string, unknown>>
+    const trade = trades.find((t) => t.from === FROM && t.to === TO && Number(t.amount) === 18)
+    expect(trade).toBeDefined()
+    expect(typeof trade?.at).toBe('string')
+
+    const history = body.history as Array<Record<string, unknown>>
+    expect(history.length).toBeGreaterThan(0)
+    for (const row of history) {
+      expect(typeof row.hour).toBe('number')
+      expect(Number(row.trades)).toBeGreaterThanOrEqual(1)
+      expect(Number(row.avg)).toBeGreaterThan(0)
+    }
+  })
+
+  it('requires a sign-in', async () => {
+    expect((await app.request('/api/market')).status).toBe(401)
+  })
+})

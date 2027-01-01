@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { getStations } from '@twin/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth'
+import { FLOW_MAP_LABEL } from '../components/flow/FlowCanvas'
 import { Flow } from './Flow'
 
 afterEach(() => {
@@ -24,7 +25,7 @@ const flow = {
     { from: 'khapri', to: 'sitabuldi', count: 60 },
     { from: 'sitabuldi', to: 'khapri', count: 30 },
   ],
-  trains: [{ trainId: 'o1', line: 'orange', departs: '2026-12-31T10:00:00.000Z', sold: 40, places: 100 }],
+  trains: [{ trainId: 'orange-up-1800', line: 'orange', departs: '2026-12-31T10:00:00.000Z', sold: 40, places: 100 }],
   byHour: [{ hour: 10, count: 60 }],
 }
 const revenue = {
@@ -32,7 +33,7 @@ const revenue = {
   sold: 40,
   refunded: 30,
   byStation: [{ id: 'khapri', amount: 900, sold: 30 }],
-  byTrain: [{ trainId: 'o1', line: 'orange', departs: '2026-12-31T10:00:00.000Z', sold: 40, places: 100 }],
+  byTrain: [{ trainId: 'orange-up-1800', line: 'orange', departs: '2026-12-31T10:00:00.000Z', sold: 40, places: 100 }],
   byHour: [{ t: '2026-12-31T10:00:00.000Z', amount: 1200 }],
 }
 
@@ -76,22 +77,21 @@ function renderFlow() {
 }
 
 describe('flow page', () => {
-  it('draws the map with streams and pauses them on request, for a passenger', async () => {
+  it('draws the map and pauses the animation on request, for a passenger', async () => {
     const calls: Call[] = []
     stubFetch(calls, 'passenger')
     renderFlow()
 
     const map = await screen.findByRole('img', { name: /passenger flow between stations/i })
-    // Two streams + two station circles are drawn on the map.
-    expect(map.querySelectorAll('path.flow-stream').length).toBe(2)
+    expect(map.tagName.toLowerCase()).toBe('canvas')
     expect(calls.some((c) => c.path.startsWith('/api/revenue'))).toBe(false)
-    expect(screen.getByText('Only operators and super admins can see load per train.')).toBeTruthy()
+    expect(screen.getByText('The full list of every departure is for operators and super admins.')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Freeze dots' }))
     await waitFor(() => {
       expect(screen.getByRole('img', { name: /passenger flow between stations/i }).getAttribute('class')).toContain('flow-paused')
     })
-    expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Resume dots' })).toBeTruthy()
   })
 
   it('refetches the flow when the time window changes', async () => {
@@ -113,9 +113,10 @@ describe('flow page', () => {
     stubFetch(calls, 'operator')
     renderFlow()
 
-    await screen.findByRole('button', { name: 'Pause' })
-    expect(screen.queryByText('Only operators and super admins can see load per train.')).toBeNull()
-    expect(await screen.findByText('o1')).toBeTruthy()
+    await screen.findByRole('button', { name: 'Freeze dots' })
+    expect(screen.queryByText('The full list of every departure is for operators and super admins.')).toBeNull()
+    // The table names each departure by line and direction, not the raw train id.
+    expect(await screen.findByText('Orange ↑')).toBeTruthy()
     expect(await screen.findByText('40 / 100')).toBeTruthy()
     await waitFor(() => {
       expect(calls.some((c) => c.path === '/api/revenue?hours=24')).toBe(true)
@@ -136,11 +137,9 @@ describe('flow page', () => {
   })
 })
 
-// The map label lives on FlowMap, so this test file refers to the same string the
-// component actually renders; the point of the tests below is that the map is
+// The label lives on FlowCanvas; the point of the tests below is that the map is
 // drawn before and beyond the first answer, not the exact wording of the label.
-const MAP_LABEL =
-  'Map of Nagpur showing passenger flow between stations. Dot size is entries plus exits; dashed streams show the 12 strongest station pairs.'
+const MAP_LABEL = FLOW_MAP_LABEL
 
 describe('the passenger flow page', () => {
   it('draws the map before the first answer arrives', () => {
@@ -173,7 +172,7 @@ describe('the passenger flow page', () => {
     expect(screen.getByRole('img', { name: MAP_LABEL })).toBeTruthy()
   })
 
-  it('draws only the busiest streams and says so', async () => {
+  it('draws the map and names the busiest station with many pairs', async () => {
     const stations = getStations()
     const payload = {
       stations: stations.map((s, i) => ({ id: s.id, entries: i + 1, exits: 0 })),
@@ -185,11 +184,11 @@ describe('the passenger flow page', () => {
       byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, count: 1 })),
     }
     vi.stubGlobal('fetch', () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(payload) }))
-    const { container } = renderFlow()
+    renderFlow()
 
-    // Far more flows than the twelve the map draws.
-    await screen.findByText(/Busiest station:/)
-    expect(container.querySelectorAll('path.flow-stream')).toHaveLength(12)
-    expect(container.querySelectorAll('path.flow-stream').length).toBeLessThan(payload.pairs.length)
+    // Every pair is drawn as travelling dots; the summary counts them all.
+    await screen.findByText(/busiest /)
+    expect(screen.getByRole('img', { name: MAP_LABEL })).toBeTruthy()
+    expect(screen.getAllByText(/passages at \d\d:\d\d/).length).toBeGreaterThan(0)
   })
 })

@@ -74,8 +74,14 @@ describe('revenue page', () => {
 
     expect(await screen.findByText('₹1,200')).toBeTruthy()
     expect(await screen.findByText('Khapri')).toBeTruthy()
-    expect(await screen.findByText('o1')).toBeTruthy()
+    // The train row shows the human label, not the raw id.
+    expect(await screen.findByText('Orange ↓ 15:30')).toBeTruthy()
     expect(screen.getByText('40 / 100')).toBeTruthy()
     expect(screen.getByText('40%')).toBeTruthy()
+    expect(screen.getByText(/Busiest hour/)).toBeTruthy()
+    // The per-line split names the line of each journey's start station.
+    expect(screen.getByText('Revenue by line')).toBeTruthy()
+    expect(screen.getByText('Orange Line')).toBeTruthy()
+    expect(screen.getByText('₹900 · 100%')).toBeTruthy()
   })
 })

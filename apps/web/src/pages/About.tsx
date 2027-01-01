@@ -1,6 +1,29 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Logo } from '../components/Logo'
 import { SimBadge } from '../components/ui/Badge'
+
+/** The logo picture; when the file cannot be loaded — the municipal emblem is not
+ *  part of the free public copy — the organisation name shows as text instead of
+ *  a broken image. */
+function LogoImage({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return (
+      <div className="flex h-20 w-20 items-center justify-center rounded-lg border border-dashed border-border-strong p-2 text-center text-xs font-semibold leading-tight text-ink">
+        {name}
+      </div>
+    )
+  }
+  return (
+    <img
+      src={src}
+      alt={`Logo of ${name}`}
+      className="h-20 w-20 object-contain"
+      onError={() => setFailed(true)}
+    />
+  )
+}
 
 /** Where each piece of the app comes from, from data/SOURCES.md. */
 const SOURCES = [
@@ -45,6 +68,9 @@ export function About() {
             <span className="text-base font-semibold tracking-tight sm:text-lg">Orange DigiTwin</span>
           </Link>
           <div className="flex items-center gap-3">
+            <Link to="/architecture" className="text-sm text-ink-soft underline decoration-border-strong hover:text-ink">
+              Architecture
+            </Link>
             <SimBadge />
             <Link
               to="/login"
@@ -90,7 +116,7 @@ export function About() {
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             {LOGOS.map((logo) => (
               <div key={logo.src} className="flex flex-col items-center gap-3 rounded-xl border border-border bg-surface p-4 text-center">
-                <img src={logo.src} alt={`Logo of ${logo.name}`} className="h-20 w-20 object-contain" />
+                <LogoImage src={logo.src} name={logo.name} />
                 <p className="text-sm font-semibold text-ink">{logo.name}</p>
                 <p className="text-xs text-ink-soft">{logo.note}</p>
               </div>

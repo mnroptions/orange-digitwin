@@ -7,19 +7,34 @@
  */
 import * as THREE from 'three'
 import { mapData } from '@twin/shared'
-import { parsePath, sampleAlong } from './path'
+import { parsePath, pointInPolygon, sampleAlong } from './path'
 import { mergeGeometries, ribbonGeometry, type RibbonSpec } from './geometry'
 import { glowPoints, type GlowCloud } from './glow'
+import type { KeepOutCircle } from './blocks'
 import type { Palette } from './scene'
 
-const ROAD_WIDTH: Record<string, number> = { major: 3.2, primary: 2.2, secondary: 1.4 }
+// Wide enough to read as streets at the default zoom, not hairlines.
+const ROAD_WIDTH: Record<string, number> = { major: 5, primary: 3.4, secondary: 2 }
 const RIVER_WIDTH = 5
 const LAMP_COLOR = '#ffd9a0'
 const REFLECTION_COLOR = '#9fc3ff'
+const GLINT_COLOR = '#cfe6ff'
+
+/** Named green spaces inside the city: each keeps its blocks away. */
+const CITY_PARKS = [
+  { x: 496.4, z: 527.5, r: 58 }, // Zero Mile Freedom Park
+  { x: 547.5, z: 501.6, r: 44 }, // Nagpur Railway Station plaza park
+]
+
+/** Keep-out circles for the city parks, so no block is generated inside them. */
+export function cityParkKeepOuts(): KeepOutCircle[] {
+  return CITY_PARKS.map(p => ({ x: p.x, z: p.z, r: p.r }))
+}
 
 export interface TerrainLayer {
   group: THREE.Group
-  applyPalette(palette: Palette): void
+  /** `elapsedMs` (when given) drifts the lake glints so the water moves. */
+  applyPalette(palette: Palette, elapsedMs?: number): void
   dispose(): void
 }
 
@@ -35,16 +50,32 @@ function mulberry32(seed: number): () => number {
   }
 }
 
-export function buildTerrain(options?: { lightStep?: number }): TerrainLayer {
+export function buildTerrain(options?: { lightStep?: number; roadScale?: number }): TerrainLayer {
   const group = new THREE.Group()
   group.name = 'terrain'
   const lightStep = options?.lightStep ?? 26
+  // Phones keep the street grid but at a smaller scale: wide ribbons cost
+  // real frame time on a software rasteriser.
+  const roadScale = options?.roadScale ?? 1
 
-  const groundMat = new THREE.MeshLambertMaterial({ color: '#e9edf4', side: THREE.DoubleSide })
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), groundMat)
+  // The ground fades into the horizon haze: per-vertex colours blend the ground
+  // colour into the haze colour with radial distance, so it never ends as a
+  // flat disc against the sky.
+  const groundGeom = new THREE.PlaneGeometry(9000, 9000, 24, 24)
+  const groundPos = groundGeom.getAttribute('position')
+  const groundRadial = new Float32Array(groundPos.count)
+  for (let i = 0; i < groundPos.count; i += 1) {
+    groundRadial[i] = Math.hypot(groundPos.getX(i), groundPos.getY(i))
+  }
+  const groundColors = new Float32Array(groundPos.count * 3)
+  groundGeom.setAttribute('color', new THREE.BufferAttribute(groundColors, 3))
+  const groundMat = new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true, side: THREE.DoubleSide })
+  const ground = new THREE.Mesh(groundGeom, groundMat)
   ground.rotation.x = -Math.PI / 2
   ground.position.set(545, 0, 581)
   group.add(ground)
+  let lastGroundKey = ''
+  const groundColor = new THREE.Color()
 
   // Dashed city border.
   const borderPoints: number[] = []
@@ -67,7 +98,7 @@ export function buildTerrain(options?: { lightStep?: number }): TerrainLayer {
   // Roads, one merged geometry.
   const roadSpecs: RibbonSpec[] = []
   for (const road of mapData.roads) {
-    const width = ROAD_WIDTH[road.class] ?? 1.4
+    const width = (ROAD_WIDTH[road.class] ?? 1.4) * roadScale
     for (const poly of parsePath(road.d)) {
       if (poly.points.length >= 2) roadSpecs.push({ points: poly.points, width, closed: poly.closed })
     }
@@ -77,6 +108,34 @@ export function buildTerrain(options?: { lightStep?: number }): TerrainLayer {
   const roadMesh = new THREE.Mesh(roadGeom, roadMat)
   roadMesh.name = 'roads'
   group.add(roadMesh)
+
+  // Lane markings: dashed centre lines on the major and primary streets, so the
+  // roads read as streets with lanes instead of flat grey bands.
+  const LANE_DASH = 4.2
+  const LANE_GAP = 3.0
+  const laneSpecs: RibbonSpec[] = []
+  for (const road of mapData.roads) {
+    if (road.class !== 'major' && road.class !== 'primary') continue
+    for (const poly of parsePath(road.d)) {
+      if (poly.points.length < 2) continue
+      const samples = sampleAlong(poly.points, 1.4, poly.closed)
+      let walked = 0
+      for (let i = 1; i < samples.length; i += 1) {
+        const a = samples[i - 1]
+        const b = samples[i]
+        const segLen = Math.hypot(b.x - a.x, b.y - a.y)
+        const mid = walked + segLen / 2
+        walked += segLen
+        if (mid % (LANE_DASH + LANE_GAP) < LANE_DASH) {
+          laneSpecs.push({ points: [[a.x, a.y], [b.x, b.y]], width: 0.36, closed: false })
+        }
+      }
+    }
+  }
+  const laneMat = new THREE.MeshLambertMaterial({ color: '#f6f0de', side: THREE.DoubleSide })
+  const laneMesh = new THREE.Mesh(ribbonGeometry(laneSpecs, 0.32), laneMat)
+  laneMesh.name = 'lane-marks'
+  group.add(laneMesh)
 
   // Water: lakes as filled shapes, rivers as ribbons, one merged mesh.
   const waterGeoms: THREE.BufferGeometry[] = []
@@ -133,6 +192,20 @@ export function buildTerrain(options?: { lightStep?: number }): TerrainLayer {
       parkGeoms.push(blob)
     }
   }
+  // City parks: a cluster of green blobs at each named park.
+  const randParks = mulberry32(77231)
+  for (const park of CITY_PARKS) {
+    const blobs = 4 + Math.floor(randParks() * 3)
+    for (let i = 0; i < blobs; i += 1) {
+      const angle = randParks() * Math.PI * 2
+      const dist = randParks() * park.r * 0.45
+      const size = 18 + randParks() * 16
+      const blob = new THREE.CircleGeometry(size, 10)
+      blob.rotateX(-Math.PI / 2)
+      blob.translate(park.x + Math.cos(angle) * dist, 0.14, park.z + Math.sin(angle) * dist)
+      parkGeoms.push(blob)
+    }
+  }
   const parkMat = new THREE.MeshLambertMaterial({ color: '#8ab873', side: THREE.DoubleSide })
   const parkMesh = new THREE.Mesh(mergeGeometries(parkGeoms), parkMat)
   parkMesh.name = 'parks'
@@ -174,6 +247,15 @@ export function buildTerrain(options?: { lightStep?: number }): TerrainLayer {
       }
     }
   }
+  // Trees inside each city park, a little larger than the lakeside trees.
+  for (const park of CITY_PARKS) {
+    const trees = 14 + Math.floor(randParks() * 6)
+    for (let i = 0; i < trees; i += 1) {
+      const angle = randParks() * Math.PI * 2
+      const dist = randParks() * park.r * 0.72
+      treeSpots.push({ x: park.x + Math.cos(angle) * dist, z: park.z + Math.sin(angle) * dist, scale: 1.1 + randParks() * 0.7, tone: randParks() })
+    }
+  }
   const trunkMesh = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.35, 0.55, 3, 6),
     new THREE.MeshLambertMaterial({ color: '#6b4a36' }),
@@ -207,7 +289,7 @@ export function buildTerrain(options?: { lightStep?: number }): TerrainLayer {
   let lampIndex = 0
   mapData.roads.forEach((road, roadIdx) => {
     if (road.class === 'secondary' && roadIdx % 2 !== 0) return
-    const width = ROAD_WIDTH[road.class] ?? 1.4
+    const width = (ROAD_WIDTH[road.class] ?? 1.4) * roadScale
     for (const poly of parsePath(road.d)) {
       if (poly.points.length < 2) continue
       const samples = sampleAlong(poly.points, lightStep, poly.closed)
@@ -234,12 +316,67 @@ export function buildTerrain(options?: { lightStep?: number }): TerrainLayer {
   const reflections: GlowCloud = glowPoints('reflections', reflectionPositions, REFLECTION_COLOR, 9, 0)
   group.add(reflections.points)
 
+  // Moving water: glints that drift slowly across every lake surface, so the
+  // water never looks frozen. Points are not counted by the draw-call budget.
+  const glintSpots: { x: number; z: number; phase: number }[] = []
+  const randGlint = mulberry32(51299)
+  for (const perimeter of lakePerimeters) {
+    let minX = Infinity
+    let maxX = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+    for (const [x, y] of perimeter) {
+      minX = Math.min(minX, x)
+      maxX = Math.max(maxX, x)
+      minZ = Math.min(minZ, y)
+      maxZ = Math.max(maxZ, y)
+    }
+    let placed = 0
+    let tries = 0
+    while (placed < 26 && tries < 500) {
+      tries += 1
+      const gx = minX + randGlint() * (maxX - minX)
+      const gz = minZ + randGlint() * (maxZ - minZ)
+      if (!pointInPolygon(gx, gz, perimeter)) continue
+      glintSpots.push({ x: gx, z: gz, phase: randGlint() * Math.PI * 2 })
+      placed += 1
+    }
+  }
+  const glintPositions = new Float32Array(glintSpots.length * 3)
+  for (let i = 0; i < glintSpots.length; i += 1) {
+    glintPositions[i * 3] = glintSpots[i].x
+    glintPositions[i * 3 + 1] = 0.55
+    glintPositions[i * 3 + 2] = glintSpots[i].z
+  }
+  const glints: GlowCloud = glowPoints('lake-glints', glintPositions, GLINT_COLOR, 4, 0)
+  group.add(glints.points)
+
+  const laneDay = new THREE.Color('#f6f0de')
+  // Warm dim, not near-black, so the street grid still reads at night.
+  const laneNight = new THREE.Color('#9b8663')
+
   return {
     group,
-    applyPalette(palette: Palette): void {
-      groundMat.color.copy(palette.ground)
+    applyPalette(palette: Palette, elapsedMs?: number): void {
+      // Repaint the ground gradient only when the palette colours actually changed.
+      const groundKey = `${palette.ground.getHexString()}|${palette.haze.getHexString()}|${palette.sky.getHexString()}`
+      if (groundKey !== lastGroundKey) {
+        lastGroundKey = groundKey
+        // Fade to the same colour the fog uses (sky blended into haze), so the
+        // far ground melts into the sky and the edge of the plane never shows.
+        const fogColor = palette.sky.clone().lerp(palette.haze, 0.4)
+        for (let i = 0; i < groundRadial.length; i += 1) {
+          const u = Math.min(1, groundRadial[i] / 2600)
+          groundColor.copy(palette.ground).lerp(fogColor, u * u)
+          groundColors[i * 3] = groundColor.r
+          groundColors[i * 3 + 1] = groundColor.g
+          groundColors[i * 3 + 2] = groundColor.b
+        }
+        ;(groundGeom.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true
+      }
       borderMat.color.copy(palette.border)
       roadMat.color.copy(palette.road)
+      laneMat.color.copy(laneDay).lerp(laneNight, palette.nightFactor)
       waterMat.color.copy(palette.water)
       parkMat.color.copy(palette.park)
       for (let i = 0; i < treeSpots.length; i += 1) {
@@ -247,8 +384,19 @@ export function buildTerrain(options?: { lightStep?: number }): TerrainLayer {
         canopyMesh.setColorAt(i, treeColor)
       }
       if (canopyMesh.instanceColor) canopyMesh.instanceColor.needsUpdate = true
-      streetLights.setOpacity(palette.nightFactor * 0.55)
+      streetLights.setOpacity(palette.nightFactor * 0.8)
       reflections.setOpacity(palette.nightFactor * 0.5)
+      // Drift the lake glints slowly; brighter by day, faint at night.
+      if (elapsedMs !== undefined && glintSpots.length > 0) {
+        const attr = glints.points.geometry.getAttribute('position') as THREE.BufferAttribute
+        const t = elapsedMs * 0.001
+        for (let i = 0; i < glintSpots.length; i += 1) {
+          const g = glintSpots[i]
+          attr.setXYZ(i, g.x + Math.sin(t * 0.4 + g.phase) * 2.4, 0.55, g.z + Math.cos(t * 0.32 + g.phase * 1.6) * 2.4)
+        }
+        attr.needsUpdate = true
+      }
+      glints.setOpacity(0.12 + 0.26 * (1 - palette.nightFactor))
     },
     dispose(): void {
       for (const child of [...group.children]) {

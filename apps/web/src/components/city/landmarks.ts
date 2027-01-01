@@ -29,7 +29,7 @@ const quat = new THREE.Quaternion()
 const pos = new THREE.Vector3()
 const unit = new THREE.Vector3(1, 1, 1)
 const euler = new THREE.Euler()
-const white = new THREE.Color('#ffffff')
+const SAND = new THREE.Color('#d9c4a3')
 
 function placed(geom: THREE.BufferGeometry, x: number, y: number, z: number, rotY = 0, rotZ = 0): THREE.BufferGeometry {
   const g = geom.index ? geom.toNonIndexed() : geom
@@ -118,8 +118,9 @@ export function buildLandmarks(): LandmarksLayer {
   return {
     group,
     applyPalette(palette: Palette): void {
-      // Landmarks share the building tint so they follow the day/night palette.
-      stoneMat.color.copy(palette.building).lerp(white, 0.15)
+      // Landmarks follow the day/night palette, washed toward a warm sandstone
+      // so the dome and obelisk read as monuments instead of ghost-white blobs.
+      stoneMat.color.copy(palette.building).lerp(SAND, 0.55)
       treeMat.color.copy(palette.park)
       asphaltMat.color.copy(palette.road)
     },

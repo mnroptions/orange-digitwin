@@ -1,6 +1,6 @@
 import type { ApiReadingPoint } from './api'
 import { fmtNumber } from './format'
-import { formatIndiaDate, formatIndiaTime } from './time'
+import { formatDateTimeLabel } from './time'
 
 export interface ChartSummaryInput {
   /** Human-readable name of the series, e.g. "Passengers at Sitabuldi". */
@@ -9,8 +9,8 @@ export interface ChartSummaryInput {
   rangeLabel: string
   /** Unit shown after each number, e.g. "passengers" or "µg/m³". */
   unit?: string
-  /** 'time' (default) names points by time of day, 'date' by day. */
-  timeFormat?: 'time' | 'date'
+  /** 'time' (default) names points by time of day, 'date' by day, 'datetime' by day and time. */
+  timeFormat?: 'time' | 'date' | 'datetime'
 }
 
 const round1 = (v: number): number => Math.round(v * 10) / 10
@@ -34,7 +34,7 @@ export function trendDelta(points: ApiReadingPoint[]): number | null {
  */
 export function chartSummaryText(points: ApiReadingPoint[], input: ChartSummaryInput): string {
   const { label, rangeLabel, unit, timeFormat = 'time' } = input
-  const at = timeFormat === 'date' ? formatIndiaDate : formatIndiaTime
+  const at = formatDateTimeLabel(timeFormat)
   const suffix = unit !== undefined ? ` ${unit}` : ''
   if (points.length === 0) return `${label}, ${rangeLabel}: no readings.`
   let sum = 0

@@ -29,7 +29,8 @@ export function Button({ variant = 'primary', size = 'md', className, type = 'bu
     <button
       type={type}
       className={clsx(
-        'inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-ink-faint',
+        // Disabled keeps a readable label: ink-soft on surface-2 stays legible in both modes.
+        'inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-ink-soft',
         variants[variant],
         sizes[size],
         className,

@@ -58,7 +58,7 @@ async function computeFlow(pool: RouteDeps['pool'], hours: number, hour: number 
      FROM train_places tp
      WHERE tp.train_id IN (SELECT train_id FROM ticket_legs WHERE departs >= $1)
      ORDER BY tp.sold DESC, tp.train_id
-     LIMIT 12`,
+     LIMIT 40`,
     [since],
   )
   const byHourRes = await pool.query<{ hour: number; count: number }>(

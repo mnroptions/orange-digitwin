@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getLine, getStation, getStations, trainsAt } from '@twin/shared'
+import { departuresAt, getLine, getStation, getStations, trainsAt } from '@twin/shared'
 import { formatIndiaTime, instantAtIndiaMinute } from '../../lib/time'
+import { AuthProvider } from '../../auth'
 import { TwinMap } from './TwinMap'
 
 afterEach(() => {
@@ -50,16 +51,27 @@ function stubApi() {
         json: () => Promise.resolve({ settings: { passengersHigh: 500, powerHigh: 300, pm25High: 75, trafficHigh: 400, ticketsPerTrain: 150 } }),
       })
     }
+    if (path === '/api/auth/me') {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ user: { username: 'demoadmin', role: 'operator' } }),
+      })
+    }
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })
   })
 }
 
 function renderMap(atParam: string | null) {
+  // The map's live queries are signed-in only, so the test renders as demoadmin.
+  document.cookie = 'auth_mark=1'
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <TwinMap atParam={atParam} />
+        <AuthProvider>
+          <TwinMap atParam={atParam} />
+        </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -87,6 +99,40 @@ describe('TwinMap', () => {
     }
   })
 
+  it('dims the basemap at night and keeps the metro lines above it', async () => {
+    stubApi()
+    renderMap('2026-01-01T21:00:00+05:30')
+    await screen.findAllByTestId('station')
+    expect(screen.getByTestId('map-night')).toBeTruthy()
+  })
+
+  it('leaves the basemap alone in full daylight', async () => {
+    stubApi()
+    renderMap('2026-01-01T12:00:00+05:30')
+    await screen.findAllByTestId('station')
+    expect(screen.queryByTestId('map-night')).toBeNull()
+  })
+
+  it('lists the next departures for the selected station', async () => {
+    stubApi()
+    renderMap(null)
+    await screen.findAllByTestId('station')
+    // Moving the slider pauses playback at exactly 09:00.
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '540' } })
+    const el = document.querySelector('[data-station-id="sitabuldi"]')
+    if (el === null) throw new Error('station element missing')
+    fireEvent.click(el)
+    expect(await screen.findByText('Next departures')).toBeTruthy()
+    const expected = departuresAt('sitabuldi', instantAtIndiaMinute(new Date(), 540), 3)
+    expect(expected.length).toBeGreaterThan(0)
+    const panel = screen.getByText('Next departures').parentElement
+    const text = panel === null ? '' : panel.textContent ?? ''
+    for (const d of expected) {
+      expect(text).toContain(formatIndiaTime(d.time))
+      expect(text).toContain(getLine(d.line)?.name ?? d.line)
+    }
+  })
+
   it('shows the legend with both line names', async () => {
     stubApi()
     renderMap(null)
@@ -99,7 +145,9 @@ describe('TwinMap', () => {
   it('pans with the keyboard', async () => {
     stubApi()
     renderMap(null)
-    const svg = await screen.findByTestId('twin-map')
+    // Wait for the signed-in station layer so interactions hit the settled map.
+    await screen.findAllByTestId('station')
+    const svg = screen.getByTestId('twin-map')
     const world = screen.getByTestId('map-world')
     const before = world.getAttribute('transform')
     fireEvent.keyDown(svg, { key: 'ArrowRight' })
@@ -111,7 +159,8 @@ describe('TwinMap', () => {
     stubApi()
     renderMap(null)
     // The wheel listener must be attached after the svg mounts (stations load async).
-    const svg = await screen.findByTestId('twin-map')
+    await screen.findAllByTestId('station')
+    const svg = screen.getByTestId('twin-map')
     const world = screen.getByTestId('map-world')
     const before = world.getAttribute('transform')
     fireEvent.wheel(svg, { deltaY: -120 })
@@ -134,6 +183,8 @@ describe('TwinMap', () => {
   it('opens a train panel with line, direction, next station and arrival', async () => {
     stubApi()
     renderMap(null)
+    // Wait for the signed-in station layer before freezing time.
+    await screen.findAllByTestId('station')
     // Freeze time at exactly 09:00 so the timetable is deterministic.
     fireEvent.change(screen.getByLabelText('Time'), { target: { value: '540' } })
     const at = instantAtIndiaMinute(new Date(), 540)

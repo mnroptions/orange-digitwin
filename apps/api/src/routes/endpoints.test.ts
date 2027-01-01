@@ -339,3 +339,95 @@ describe('settings endpoint', () => {
     expect((await jsonOf(reread)).settings).toMatchObject({ passengersHigh: 1200, ticketsPerTrain: 200 })
   })
 })
+
+describe('stats and events endpoints', () => {
+  const ticketA = '33333333-3333-4333-8333-333333333331'
+  const ticketB = '33333333-3333-4333-8333-333333333332'
+  const ticketC = '33333333-3333-4333-8333-333333333333'
+  const ticketD = '33333333-3333-4333-8333-333333333334'
+  const eventTicket = '33333333-3333-4333-8333-333333333340'
+
+  it('summarises the India day and returns hourly series', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // Pinned to 12:00 India time on 2026-06-15 so the India-day boundary
+      // never depends on when the test runs.
+      vi.setSystemTime(new Date('2026-06-15T06:30:00Z'))
+      await db.pool.query(
+        `INSERT INTO tickets (id, user_id, from_station, to_station, amount, status, code, bought_at) VALUES
+           ($1, NULL, $5, $5, 40, 'valid', 'TA', '2026-06-15T06:00:00Z'),
+           ($2, NULL, $5, $5, 60, 'valid', 'TB', '2026-06-15T06:20:00Z'),
+           ($3, NULL, $5, $5, 25, 'refunded', 'TC', '2026-06-15T04:30:00Z'),
+           ($4, NULL, $5, $5, 99, 'valid', 'TD', '2026-06-14T17:00:00Z')`,
+        [ticketA, ticketB, ticketC, ticketD, station.id],
+      )
+      const res = await get('/api/stats')
+      expect(res.status).toBe(200)
+      const body = await jsonOf(res)
+      // Only the two valid tickets of the India day count; the refunded one
+      // counts as refunded and the previous evening's sale does not count at all.
+      expect(body.today).toEqual({ sold: 2, amount: 100, refunded: 1 })
+      const series = body.series as Record<string, Array<{ t: string; v: number }>>
+      expect(series.passengers.length).toBeGreaterThan(0)
+      expect(series.alerts.length).toBeGreaterThan(0)
+      expect(series.tickets.reduce((sum, point) => sum + point.v, 0)).toBe(2)
+      expect(series.pm25).toEqual([])
+      expect(series.power).toEqual([])
+      for (const points of Object.values(series)) {
+        for (const point of points) {
+          expect(typeof point.t).toBe('string')
+          expect(typeof point.v).toBe('number')
+        }
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('merges gate passages, ticket sales and alerts newest first', async () => {
+    await db.pool.query(
+      `INSERT INTO tickets (id, user_id, from_station, to_station, amount, status, code, bought_at)
+       VALUES ($1, NULL, $2, $2, 40, 'valid', 'TE', now() - interval '3 minutes')`,
+      [eventTicket, station.id],
+    )
+    await db.pool.query(
+      `INSERT INTO gate_events (id, time, ticket_id, station_id, direction, result, reason) VALUES
+        ('33333333-3333-4333-8333-333333333341', now() - interval '5 minutes', $1, $2, 'enter', 'entered', NULL),
+        ('33333333-3333-4333-8333-333333333342', now() - interval '2 minutes', $1, $2, 'exit', 'exited', NULL),
+        ('33333333-3333-4333-8333-333333333343', now() - interval '1 minute', $1, $2, 'enter', 'refused', 'bad card')`,
+      [eventTicket, station.id],
+    )
+    await db.pool.query(
+      `INSERT INTO alerts (id, source_id, metric, value, threshold, created_at)
+       VALUES ('33333333-3333-4333-8333-333333333344', $1, 'passengers', 900, 800, now() - interval '30 seconds')`,
+      [station.id],
+    )
+
+    const res = await get('/api/events?limit=5')
+    expect(res.status).toBe(200)
+    const body = await jsonOf(res)
+    const events = body.events as Array<Record<string, unknown>>
+    expect(events.length).toBeGreaterThan(0)
+    expect(events.length).toBeLessThanOrEqual(5)
+    for (let i = 1; i < events.length; i++) {
+      expect(String(events[i].at) <= String(events[i - 1].at)).toBe(true)
+    }
+    // Only entered and exited passages appear — never refused ones.
+    const gates = events.filter((event) => event.kind === 'gate')
+    expect(gates.length).toBe(2)
+    expect(gates.some((event) => event.direction === 'exit' && event.stationName === station.name)).toBe(true)
+    const sale = events.find((event) => event.kind === 'ticket' && event.amount === 40 && event.fromName === station.name && event.toName === station.name)
+    expect(sale).toBeDefined()
+    expect(events.some((event) => event.kind === 'alert' && event.stationName === station.name && event.metric === 'passengers')).toBe(true)
+
+    const one = await get('/api/events?limit=1')
+    expect(one.status).toBe(200)
+    expect(((await jsonOf(one)).events as unknown[]).length).toBe(1)
+
+    const zero = await get('/api/events?limit=0')
+    expect(zero.status).toBe(400)
+    expect((await jsonOf(zero)).error).toBe('Invalid query parameters')
+    const text = await get('/api/events?limit=abc')
+    expect(text.status).toBe(400)
+  })
+})

@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { clsx } from 'clsx'
-import { Bell, Ticket, TrainFront, Users, Wind, Zap } from 'lucide-react'
+import { Bell, DoorOpen, Ticket, TrainFront, Users, Wind, Zap } from 'lucide-react'
 import { isStationId, trainsAt } from '@twin/shared'
 import { apiFetch, type ApiAlert, type ApiReadingPoint, type ApiSite, type ApiStation } from '../lib/api'
 import { AsyncSection } from '../components/ui/AsyncSection'
-import { Badge, SimBadge } from '../components/ui/Badge'
+import { Badge } from '../components/ui/Badge'
 import { LineDot } from '../components/ui/LineBadge'
 import { Card, PageHeader } from '../components/ui/Card'
 import { Stat } from '../components/ui/Stat'
@@ -40,9 +40,37 @@ function readingsUrl(source: string, metric: string, range: Range): string {
 
 interface StatsBody {
   today: { sold: number; amount: number; refunded: number }
+  /** Hourly trend per tile, for the sparklines; missing on older payloads. */
+  series?: {
+    passengers: ApiReadingPoint[]
+    tickets: ApiReadingPoint[]
+    alerts: ApiReadingPoint[]
+    pm25: ApiReadingPoint[]
+    power: ApiReadingPoint[]
+  }
 }
 
-/** The badge and buttons that say which time the dashboard shows. */
+interface ApiEvent {
+  kind: 'gate' | 'ticket' | 'alert'
+  at: string
+  stationId: string | null
+  stationName: string | null
+  direction: string | null
+  fromName: string | null
+  toName: string | null
+  amount: number | null
+  metric: string | null
+  value: number | null
+}
+
+/** The hourly values of one tile's trend, or an empty list when absent. */
+function sparkOf(data: StatsBody, key: keyof NonNullable<StatsBody['series']>): number[] {
+  return data.series?.[key].map((p) => p.v) ?? []
+}
+
+/** The badge and buttons that say which time the dashboard shows. "Go live"
+ *  appears only while a replay is actually on screen; "Show 09:00" only while
+ *  the page is live but the service is closed. */
 function ClockBadge({ clock }: { clock: ReturnType<typeof useReplayTime> }) {
   return (
     <div className="flex items-center gap-2">
@@ -51,13 +79,23 @@ function ClockBadge({ clock }: { clock: ReturnType<typeof useReplayTime> }) {
       ) : (
         <span className="rounded-full bg-success-soft px-3 py-1 text-xs font-semibold text-success">Live</span>
       )}
-      <button
-        type="button"
-        onClick={clock.mode === 'live' ? clock.goReplay : clock.goLive}
-        className="rounded-full border border-border-strong px-3 py-1 text-xs font-medium text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink"
-      >
-        {clock.mode === 'live' ? 'Show 09:00' : 'Go live'}
-      </button>
+      {clock.replaying ? (
+        <button
+          type="button"
+          onClick={clock.goLive}
+          className="rounded-full border border-border-strong px-3 py-1 text-xs font-medium text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink"
+        >
+          Go live
+        </button>
+      ) : clock.closedNow ? (
+        <button
+          type="button"
+          onClick={clock.goReplay}
+          className="rounded-full border border-border-strong px-3 py-1 text-xs font-medium text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink"
+        >
+          Show 09:00
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -118,6 +156,30 @@ function AlertRow({ alert }: { alert: ApiAlert }) {
   )
 }
 
+/** One row of the live activity list: what happened, where, and how long ago. */
+function EventRow({ event }: { event: ApiEvent }) {
+  let icon: ReactNode
+  let text: string
+  if (event.kind === 'gate') {
+    icon = <DoorOpen className="h-4 w-4 shrink-0 text-ink-faint" />
+    text = `${event.direction === 'exit' ? 'Exited at' : 'Entered at'} ${event.stationName ?? 'a station'}`
+  } else if (event.kind === 'ticket') {
+    icon = <Ticket className="h-4 w-4 shrink-0 text-ink-faint" />
+    text = `Ticket ${event.fromName ?? '?'} → ${event.toName ?? '?'} · ₹${fmtNumber(event.amount ?? 0)}`
+  } else {
+    icon = <Bell className="h-4 w-4 shrink-0 text-danger" />
+    text = `${event.stationName ?? 'A source'} · ${metricLabel(event.metric ?? '')} alert`
+  }
+  return (
+    <li className="flex items-center gap-2.5 text-sm">
+      {icon}
+      {/* Two lines instead of an ellipsis: the destination is the word that matters. */}
+      <span className="min-w-0 flex-1 line-clamp-2 text-ink">{text}</span>
+      <span className="shrink-0 text-xs text-ink-faint">{formatIndiaRelative(event.at)}</span>
+    </li>
+  )
+}
+
 /** Current value and change-over-range chip shown above each trend chart. */
 function ChartStat({ points, unit, deltaLabel, riseIsBad }: { points: ApiReadingPoint[]; unit: string; deltaLabel: string; riseIsBad: boolean }) {
   if (points.length === 0) return null
@@ -145,12 +207,15 @@ function ChartStat({ points, unit, deltaLabel, riseIsBad }: { points: ApiReading
 export function Dashboard() {
   const clock = useReplayTime()
   const trains = trainsAt(clock.now())
+  // One sample per hour across the last 24 hours, for the trains tile's sparkline.
+  const nowMs = clock.now().getTime()
+  const trainTrend = Array.from({ length: 25 }, (_, i) => trainsAt(new Date(nowMs - (24 - i) * 3600_000)).length)
   const [range, setRange] = useState<Range>('24h')
   const rangeMeta = RANGE_META[range]
 
   // In replay mode the station figures follow the replayed clock, so the
   // dashboard never mixes night-time counts with a 09:00 replay.
-  const replaying = clock.mode !== 'live'
+  const replaying = clock.replaying
   const stationsQ = useQuery({
     queryKey: ['stations', replaying ? 'replay' : 'live'],
     queryFn: () =>
@@ -174,6 +239,11 @@ export function Dashboard() {
     queryFn: () => apiFetch<StatsBody>('/api/stats'),
     refetchInterval: TRAFFIC_REFETCH_MS,
   })
+  const eventsQ = useQuery({
+    queryKey: ['events', 10],
+    queryFn: () => apiFetch<{ events: ApiEvent[] }>('/api/events?limit=10'),
+    refetchInterval: TRAFFIC_REFETCH_MS,
+  })
   const passengersChartQ = useQuery({
     queryKey: ['readings', 'sitabuldi', 'passengers', range],
     queryFn: () => apiFetch<{ points: ApiReadingPoint[] }>(readingsUrl('sitabuldi', 'passengers', range)),
@@ -190,15 +260,14 @@ export function Dashboard() {
       <PageHeader
         title="Dashboard"
         subtitle="Key figures from across the simulated city."
-        actions={<SimBadge />}
       />
 
       <Card title="The network right now" actions={<ClockBadge clock={clock} />}>
         <NetworkStrip clock={clock} />
       </Card>
 
-      {/* Six tiles divide evenly in every grid: no hole on any screen. */}
-      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {/* Three tiles per row on desktop: bigger figures, no wrapped labels, equal height. */}
+      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
         <AsyncSection query={stationsQ}>
           {() => (
             <Stat
@@ -206,6 +275,7 @@ export function Dashboard() {
               value={trains.length}
               note={trains.length === 0 ? 'Service closed, 06:00–22:00' : 'On both lines'}
               icon={<TrainFront className="h-4 w-4" />}
+              spark={trainTrend}
             />
           )}
         </AsyncSection>
@@ -214,7 +284,7 @@ export function Dashboard() {
             const busiest = [...data.stations].sort((a, b) => (b.passengers ?? 0) - (a.passengers ?? 0))[0]
             return (
               <Stat
-                label="Passengers in stations"
+                label="Passengers"
                 value={fmtNumber(data.stations.reduce((sum, s) => sum + (s.passengers ?? 0), 0))}
                 note={
                   busiest !== undefined
@@ -222,6 +292,7 @@ export function Dashboard() {
                     : `Across ${data.stations.length} stations`
                 }
                 icon={<Users className="h-4 w-4" />}
+                spark={statsQ.data !== undefined ? sparkOf(statsQ.data, 'passengers') : undefined}
               />
             )
           }}
@@ -229,10 +300,12 @@ export function Dashboard() {
         <AsyncSection query={statsQ}>
           {(data) => (
             <Stat
-              label="Tickets sold today"
-              value={`₹${fmtNumber(data.today.amount)}`}
-              note={`${fmtNumber(data.today.sold)} sold · ${fmtNumber(data.today.refunded)} refunded`}
+              label="Tickets sold"
+              value={fmtNumber(data.today.sold)}
+              // No-break spaces keep the separator off the line start when the note wraps on phones.
+              note={`₹${fmtNumber(data.today.amount)} collected today\u00A0·\u00A0${fmtNumber(data.today.refunded)} refunded`}
               icon={<Ticket className="h-4 w-4" />}
+              spark={sparkOf(data, 'tickets')}
             />
           )}
         </AsyncSection>
@@ -255,6 +328,7 @@ export function Dashboard() {
                     : `PM2.5 average of ${readings.length} sites`
                 }
                 icon={<Wind className="h-4 w-4" />}
+                spark={statsQ.data !== undefined ? sparkOf(statsQ.data, 'pm25') : undefined}
               />
             )
           }}
@@ -273,6 +347,7 @@ export function Dashboard() {
                     : 'At all stations'
                 }
                 icon={<Zap className="h-4 w-4" />}
+                spark={statsQ.data !== undefined ? sparkOf(statsQ.data, 'power') : undefined}
               />
             )
           }}
@@ -290,13 +365,14 @@ export function Dashboard() {
                     : `${data.alerts.length} open${recent > 0 ? ` · ${recent} new in the last hour` : ''}`
                 }
                 icon={<Bell className="h-4 w-4" />}
+                spark={statsQ.data !== undefined ? sparkOf(statsQ.data, 'alerts') : undefined}
               />
             )
           }}
         </AsyncSection>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card
           title="Busiest stations"
           actions={<Link to="/stations" className="text-sm font-medium text-accent-text hover:underline">All stations</Link>}
@@ -336,6 +412,22 @@ export function Dashboard() {
             }}
           </AsyncSection>
         </Card>
+        <Card title="Live activity">
+          <AsyncSection query={eventsQ}>
+            {(data) => {
+              if (data.events.length === 0) {
+                return <p className="py-4 text-sm text-ink-soft">Nothing has passed through the gates yet today.</p>
+              }
+              return (
+                <ul className="flex flex-col gap-2.5">
+                  {data.events.map((event, i) => (
+                    <EventRow key={`${event.kind}-${i}`} event={event} />
+                  ))}
+                </ul>
+              )
+            }}
+          </AsyncSection>
+        </Card>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -353,7 +445,7 @@ export function Dashboard() {
         </select>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card title={`Passengers at Sitabuldi — ${rangeMeta.label}`}>
           <AsyncSection query={passengersChartQ}>
             {(data) => (

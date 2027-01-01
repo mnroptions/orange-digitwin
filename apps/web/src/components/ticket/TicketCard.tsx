@@ -21,6 +21,12 @@ function stationName(id: string): string {
   return getStation(id)?.name ?? id
 }
 
+/** The station name in Marathi, under the English one. */
+function stationNameMr(id: string): string | null {
+  const mr = getStation(id)?.nameMr
+  return mr !== undefined && mr !== '' ? mr : null
+}
+
 function lineName(line: LineId): string {
   return line === 'orange' ? 'Orange Line' : 'Aqua Line'
 }
@@ -36,9 +42,9 @@ interface TicketCardProps {
 }
 
 /**
- * One metro ticket, designed like the real thing: the line colour on the left
- * edge, the journey leg by leg, and the code as a QR pattern on the tear-off
- * stub with its action buttons handed in by the page.
+ * One metro ticket, made like the real thing to keep: a band in the line colour,
+ * the journey leg by leg with both names of every station, a perforated tear-off
+ * edge, and the code as a QR pattern on the stub.
  */
 export function TicketCard({ ticket, fresh = false, actions, error }: TicketCardProps) {
   const firstLeg = ticket.legs[0]
@@ -49,31 +55,45 @@ export function TicketCard({ ticket, fresh = false, actions, error }: TicketCard
     <article
       className={clsx(
         'relative overflow-hidden rounded-xl border border-border bg-surface',
-        fresh && 'ticket-in',
+        fresh && 'ticket-in ticket-shine',
       )}
-      style={lineColor !== undefined ? { borderLeftColor: lineColor, borderLeftWidth: 5 } : undefined}
     >
-      <div className="flex items-stretch">
+      {/* The band in the colour of the line the journey rides. */}
+      {line !== null && lineColor !== undefined && (
+        <div
+          className="flex items-center justify-between gap-2 px-4 py-2"
+          style={{ background: `linear-gradient(120deg, ${lineColor} 0%, ${lineColor}cc 55%, ${lineColor} 100%)` }}
+        >
+          <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white">
+            <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-white/90" />
+            {lineName(line)}
+          </span>
+          <span className="rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-medium text-white">
+            {STATUS_LABELS[ticket.status]}
+          </span>
+        </div>
+      )}
+
+      <div className="flex flex-col sm:flex-row sm:items-stretch">
         <div className="min-w-0 flex-1 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-ink-faint">
-              {line !== null && (
-                <>
-                  <LineDot line={line} />
-                  {lineName(line)}
-                </>
+          {/* From and to, in English and Marathi, stacked like on a real ticket. */}
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-lg font-semibold text-ink">
+            <span className="flex flex-col">
+              <span>{stationName(ticket.from)}</span>
+              {stationNameMr(ticket.from) !== null && (
+                <span className="text-xs font-normal text-ink-faint">{stationNameMr(ticket.from)}</span>
               )}
             </span>
-            <Badge tone={STATUS_TONE[ticket.status]}>{STATUS_LABELS[ticket.status]}</Badge>
-          </div>
-
-          <p className="mt-2 flex flex-wrap items-center gap-2 text-lg font-semibold text-ink">
-            <span>{stationName(ticket.from)}</span>
             <span aria-hidden="true" className="text-ink-faint">→</span>
-            <span>{stationName(ticket.to)}</span>
+            <span className="flex flex-col">
+              <span>{stationName(ticket.to)}</span>
+              {stationNameMr(ticket.to) !== null && (
+                <span className="text-xs font-normal text-ink-faint">{stationNameMr(ticket.to)}</span>
+              )}
+            </span>
           </p>
 
-          <ul className="mt-1.5 flex flex-col gap-1">
+          <ul className="mt-2 flex flex-col gap-1">
             {ticket.legs.map((leg, i) => (
               <li key={`${leg.trainId}-${i}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                 <LineDot line={leg.line} />
@@ -95,6 +115,7 @@ export function TicketCard({ ticket, fresh = false, actions, error }: TicketCard
           <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
             <span className="tnum font-semibold text-ink">₹{fmtNumber(ticket.amount)}</span>
             <span className="text-ink-soft">Bought {formatIndiaDateTime(ticket.boughtAt)}</span>
+            {line === null && <Badge tone={STATUS_TONE[ticket.status]}>{STATUS_LABELS[ticket.status]}</Badge>}
           </p>
 
           {error !== undefined && error !== null && (
@@ -108,16 +129,20 @@ export function TicketCard({ ticket, fresh = false, actions, error }: TicketCard
           )}
         </div>
 
-        {/* The tear-off edge: a dashed line with notches at the card edges. */}
-        <div className="relative w-px border-l border-dashed border-border-strong" aria-hidden="true">
-          <span className="absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full bg-bg" />
-          <span className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full bg-bg" />
+        {/* The tear-off edge: dashed on phones across the card, vertical on wider screens. */}
+        <div className="relative h-px shrink-0 border-t border-dashed border-border-strong sm:h-auto sm:w-px sm:border-t-0 sm:border-l" aria-hidden="true">
+          <span className="absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full bg-bg sm:hidden" />
+          <span className="absolute -bottom-1.5 -right-1.5 h-3 w-3 rounded-full bg-bg sm:hidden" />
+          <span className="absolute -top-1.5 left-1/2 hidden h-3 w-3 -translate-x-1/2 rounded-full bg-bg sm:block" />
+          <span className="absolute -bottom-1.5 left-1/2 hidden h-3 w-3 -translate-x-1/2 rounded-full bg-bg sm:block" />
         </div>
 
-        <div className="flex w-28 shrink-0 flex-col items-center justify-center gap-1 p-3">
-          <TicketQr code={ticket.code} size={100} />
-          <span className="text-[10px] uppercase tracking-wider text-ink-faint">Simulation</span>
-          <span className="tnum text-xs font-medium text-ink-soft">{ticket.code}</span>
+        <div className="flex w-full shrink-0 items-center justify-center gap-3 p-3 sm:w-28 sm:flex-col sm:justify-center">
+          <TicketQr code={ticket.code} size={84} />
+          <span className="flex flex-col items-center gap-0.5">
+            <span className="text-[10px] uppercase tracking-wider text-ink-faint">Simulation</span>
+            <span className="tnum text-xs font-medium text-ink-soft">{ticket.code}</span>
+          </span>
         </div>
       </div>
     </article>

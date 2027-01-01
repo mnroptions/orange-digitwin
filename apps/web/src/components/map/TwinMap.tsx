@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { getLine, getLines, mapData, positionAt, trainLoadFraction, trainsAt, type LineId, type Train } from '@twin/shared'
+import { useAuth } from '../../auth'
+import { departuresAt, getLine, getLines, mapData, positionAt, trainLoadFraction, trainsAt, type LineId, type Train } from '@twin/shared'
 import { apiFetch, describeError, type ApiSettings, type ApiStation } from '../../lib/api'
 import { Button } from '../ui/Button'
 import { LineBadges } from '../ui/LineBadge'
-import { SimBadge } from '../ui/Badge'
 import { ErrorState, LoadingState } from '../ui/States'
-import { ArrowRight, Crosshair, List, Maximize, Pause, Play, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowRight, Crosshair, List, Maximize, Moon, Pause, Play, Sun, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { formatIndiaTime, indiaMinuteOfDay, instantAtIndiaMinute, isIndiaNight } from '../../lib/time'
-import { fmtNumber, minuteToLabel } from '../../lib/format'
+import { nightFactorAt } from '../../lib/daylight'
+import { fmtNumber, minuteToLabel, trackFill } from '../../lib/format'
 import { MapLegend } from './MapLegend'
 import { labelFont, placeStationLabels, stationRadius } from './labels'
 
@@ -42,23 +43,123 @@ const VIEW_CENTER = {
 /** The moment the site replays when it is India night and no ?at= was given. */
 const REPLAY_MINUTE = 540 // 09:00
 
-const LAYER_DEFS: { key: keyof MapLayers; label: string }[] = [
-  { key: 'roads', label: 'Roads' },
-  { key: 'water', label: 'Water' },
-  { key: 'stations', label: 'Stations' },
-  { key: 'trains', label: 'Trains' },
-  { key: 'sensors', label: 'Sensors' },
-  { key: 'names', label: 'Station names' },
+/** Bounding box of the whole metro network in map units; the initial view fits it. */
+const NETWORK_BBOX = (() => {
+  const pts = getLines().flatMap((l) => l.points.map((p) => [p[0], p[1]] as [number, number]))
+  const xs = pts.map((p) => p[0])
+  const ys = pts.map((p) => p[1])
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }
+})()
+
+/**
+ * The view that fits the whole network with a little breathing room. With `slice`
+ * the visible world rectangle is (box.w / (svgScale * k), box.h / (svgScale * k))
+ * centred on the viewBox centre, so the fit divides both by that size.
+ */
+/**
+ * The floating overlays (chip row on top, time panel and notices below) cover
+ * the edges of the map, so the opening fit keeps the network inside the band
+ * between them. `side` keeps the east/west ends clear of the screen edges.
+ */
+interface FitInsets { top: number; bottom: number; side: number }
+
+function fitView(box: { w: number; h: number }, insets: FitInsets = { top: 0, bottom: 0, side: 0 }): ViewState {
+  if (box.w <= 0 || box.h <= 0) return { x: 0, y: 0, k: 1 }
+  const [, , vbW, vbH] = mapData.viewBox
+  const s0 = Math.max(box.w / vbW, box.h / vbH)
+  const pad = 1.07
+  const bw = NETWORK_BBOX.maxX - NETWORK_BBOX.minX
+  const bh = NETWORK_BBOX.maxY - NETWORK_BBOX.minY
+  const w = Math.max(box.w - insets.side * 2, box.w * 0.4)
+  const h = Math.max(box.h - insets.top - insets.bottom, box.h * 0.4)
+  const k = clampZoom(Math.min(w / (s0 * bw * pad), h / (s0 * bh * pad)))
+  const cx = (NETWORK_BBOX.minX + NETWORK_BBOX.maxX) / 2
+  const cy = (NETWORK_BBOX.minY + NETWORK_BBOX.maxY) / 2
+  // The centre of the inset band sits above or below the svg centre when the
+  // top and bottom overlays differ, so the fit aims at that centre instead.
+  const y = VIEW_CENTER.y + (insets.top - insets.bottom) / (2 * s0) - k * cy
+  return { x: VIEW_CENTER.x - k * cx, y, k }
+}
+
+const isPhone = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)').matches === true
+
+/**
+ * Smallest on-screen size of a symbol, in pixels, so nothing vanishes on a phone.
+ * Phones get smaller dots so they sit inside the line instead of covering it, and
+ * the train rectangle stays clearly longer than a station circle.
+ */
+const MARK_MIN = { station: isPhone ? 4 : 5.5, train: isPhone ? 12 : 15, sensor: isPhone ? 5 : 6 }
+
+const LAYER_DEFS: { key: keyof MapLayers; label: string; color: string }[] = [
+  { key: 'roads', label: 'Roads', color: 'var(--c-ink-soft)' },
+  { key: 'water', label: 'Water', color: 'var(--c-water)' },
+  { key: 'stations', label: 'Stations', color: 'var(--c-accent)' },
+  { key: 'trains', label: 'Trains', color: 'var(--c-line-orange)' },
+  { key: 'sensors', label: 'Sensors', color: 'var(--c-warning)' },
+  { key: 'names', label: 'Station names', color: 'var(--c-ink-faint)' },
 ]
+
+/** The chip's small symbol, drawn the way the layer itself appears on the map. */
+function LayerGlyph({ layer }: { layer: keyof MapLayers }) {
+  const cls = 'h-3.5 w-3.5 shrink-0 opacity-40 transition-opacity peer-checked:opacity-100'
+  switch (layer) {
+    case 'roads':
+      return (
+        <svg viewBox="0 0 14 14" aria-hidden="true" className={cls}>
+          <line x1="2.5" y1="11.5" x2="11.5" y2="2.5" stroke="var(--c-ink-soft)" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      )
+    case 'water':
+      return (
+        <svg viewBox="0 0 14 14" aria-hidden="true" className={cls}>
+          <path
+            d="M1.8 9.2 Q2.4 4.2 6.2 5.4 Q8.4 2.6 11 5.2 Q13 7 10.6 9.4 Q8.8 11.8 5.4 10.8 Q3 12 1.8 9.2 Z"
+            fill="var(--c-water)"
+            stroke="var(--c-ink-faint)"
+            strokeOpacity="0.25"
+            strokeWidth="1"
+          />
+        </svg>
+      )
+    case 'stations':
+      return (
+        <svg viewBox="0 0 14 14" aria-hidden="true" className={cls}>
+          <circle cx="7" cy="7" r="4.2" fill="var(--c-accent)" fillOpacity="0.85" stroke="var(--c-ink-faint)" strokeWidth="1.2" />
+        </svg>
+      )
+    case 'trains':
+      return (
+        <svg viewBox="0 0 14 14" aria-hidden="true" className={cls}>
+          <rect x="1.5" y="4" width="11" height="6" rx="2" fill="var(--c-surface)" stroke="var(--c-ink)" strokeWidth="1.2" />
+          <rect x="3" y="6.2" width="8" height="1.8" rx="0.9" fill="var(--c-line-orange)" />
+        </svg>
+      )
+    case 'sensors':
+      return (
+        <svg viewBox="0 0 14 14" aria-hidden="true" className={cls}>
+          <rect x="3.6" y="3.6" width="6.8" height="6.8" fill="var(--c-warning)" transform="rotate(45 7 7)" />
+        </svg>
+      )
+    case 'names':
+      return (
+        <svg viewBox="0 0 14 14" aria-hidden="true" className={cls}>
+          <text x="7" y="11" textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--c-ink-soft)">Aa</text>
+        </svg>
+      )
+  }
+}
 
 const chipClass = (active: boolean): string =>
   active
     ? 'inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-full border border-accent bg-accent-soft px-3 text-xs font-medium text-ink'
     : 'inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-full border border-border bg-surface/95 px-3 text-xs font-medium text-ink-soft hover:text-ink'
 
-/** The chip's dot is the real checkbox: visible, focusable, keyboard-operable. */
+/**
+ * The chip's dot is the real checkbox: visible, focusable, keyboard-operable.
+ * Its checked colour is the layer's own map colour, set per chip via the --chip variable.
+ */
 const chipInputClass =
-  'h-3 w-3 shrink-0 cursor-pointer appearance-none rounded-full border border-ink-faint bg-surface transition-colors checked:border-accent checked:bg-accent'
+  'peer h-3.5 w-3.5 shrink-0 cursor-pointer appearance-none rounded border border-ink-faint bg-surface transition-colors checked:border-(--chip) checked:bg-(--chip)'
 
 const iconBtnClass =
   'inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface/95 text-ink-soft hover:text-ink'
@@ -82,6 +183,32 @@ function trainAngle(train: Train): number {
 
 function trainTransform(train: Train): string {
   return `translate(${train.x} ${train.y}) rotate(${trainAngle(train)})`
+}
+
+/** The motion trail: how far back behind the train the comet streak reaches, in km. */
+const TRAIL_KM = 2.6
+const TRAIL_STEP_KM = 0.32
+
+/**
+ * The path a train has just travelled, as two polylines: a long faint streak and
+ * a short bright one at its tail. Reading direction and speed at a glance — the
+ * trail is where the train has been, so it always trails the nose.
+ */
+function trailPoints(train: Train): [string, string] {
+  const line = getLine(train.line)
+  if (line === undefined || line.points.length === 0) return ['', '']
+  const total = line.points[line.points.length - 1][2]
+  const sign = train.direction === 'up' ? 1 : -1
+  const outer: string[] = []
+  const inner: string[] = []
+  for (let i = 1; i * TRAIL_STEP_KM <= TRAIL_KM; i += 1) {
+    const km = train.km - sign * i * TRAIL_STEP_KM
+    if (km < 0 || km > total) break
+    const p = positionAt(train.line, km)
+    outer.push(`${p.x},${p.y}`)
+    if (i * TRAIL_STEP_KM <= TRAIL_KM / 3) inner.push(`${p.x},${p.y}`)
+  }
+  return [outer.join(' '), inner.join(' ')]
 }
 
 /** Identity of the train as shown in the detail panel: any field change refreshes the panel. */
@@ -151,12 +278,19 @@ export function TwinMap({ atParam }: TwinMapProps) {
   const svgRef = useRef<SVGSVGElement | null>(null)
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const sliderRef = useRef<HTMLInputElement | null>(null)
+  const phoneSliderRef = useRef<HTMLInputElement | null>(null)
+  const topBarRef = useRef<HTMLDivElement | null>(null)
+  const bottomBarRef = useRef<HTMLDivElement | null>(null)
+  const insetRef = useRef<FitInsets>({ top: 0, bottom: 0, side: 12 })
   const [box, setBox] = useState({ w: 0, h: 0 })
   const atRef = useRef<number>(startReplay ? instantAtIndiaMinute(new Date(), REPLAY_MINUTE).getTime() : Date.now())
   const modeRef = useRef<PlaybackMode>(mode)
   const speedRef = useRef<Speed>(speed)
   const trainEls = useRef(new Map<string, SVGGElement>())
   const trainRefCbs = useRef(new Map<string, (el: SVGGElement | null) => void>())
+  /** Comet trail behind each train: a wide halo in the line colour plus a bright core. */
+  const trailPairs = useRef(new Map<string, { halo: SVGPolylineElement | null; core: SVGPolylineElement | null }>())
+  const trailRefCbs = useRef(new Map<string, (el: SVGPolylineElement | null) => void>())
   const lastTrains = useRef<Train[]>([])
   const lastLabelUpdate = useRef(-Number.MAX_VALUE)
   const lastTrainKey = useRef('')
@@ -164,6 +298,9 @@ export function TwinMap({ atParam }: TwinMapProps) {
   const lastPanelKey = useRef('')
   const lastArrivedKey = useRef('')
   const movedRef = useRef(false)
+  const fittedRef = useRef(false)
+  /** Zoom level of the opening whole-network fit; label tiers are relative to it. */
+  const fitKRef = useRef(0)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pinchRef = useRef<number | null>(null)
   const draggingRef = useRef(false)
@@ -190,15 +327,20 @@ export function TwinMap({ atParam }: TwinMapProps) {
     followIdRef.current = followId
   }, [followId])
 
+  // The map can render inside the public landing page teaser (as the 3D
+  // fallback), so session-only endpoints stay disabled for anonymous visitors.
+  const { user } = useAuth()
   const stationsQ = useQuery({
     queryKey: ['stations'],
     queryFn: () => apiFetch<{ stations: ApiStation[] }>('/api/stations'),
     refetchInterval: 15_000,
+    enabled: user !== null,
   })
   const settingsQ = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch<{ settings: ApiSettings }>('/api/settings'),
     staleTime: 60_000,
+    enabled: user !== null,
   })
   const ticketsPerTrain = settingsQ.data?.settings?.ticketsPerTrain ?? 150
   const stations = stationsQ.data?.stations ?? []
@@ -212,13 +354,48 @@ export function TwinMap({ atParam }: TwinMapProps) {
   useLayoutEffect(() => {
     const el = wrapRef.current
     if (el === null) return
-    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight })
+    const measure = () => {
+      const next = { w: el.clientWidth, h: el.clientHeight }
+      setBox(next)
+      // The overlays float over the map: the opening fit must keep the network
+      // in the band between them, so their real heights are measured here.
+      const topH = topBarRef.current?.getBoundingClientRect().height ?? 0
+      const botBar = bottomBarRef.current
+      const botH = botBar?.getBoundingClientRect().height ?? 0
+      const botOffset = botBar ? parseFloat(getComputedStyle(botBar).bottom) || 0 : 0
+      insetRef.current = { top: topH + 8, bottom: botH + botOffset + 8, side: 12 }
+      // The first real measurement sets the opening view: the whole network,
+      // framed with a little breathing room, whatever the screen shape.
+      if (!fittedRef.current && next.w > 0 && next.h > 0) {
+        fittedRef.current = true
+        const initial = fitView(next, insetRef.current)
+        fitKRef.current = initial.k
+        setView(initial)
+      }
+    }
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [])
   const svgScale = box.w > 0 && box.h > 0 ? Math.max(box.w / vbW, box.h / vbH) : 1
+  /** The world rectangle on screen right now, so station names never clip at the
+   *  edges of the viewport (the viewBox alone is wider than what shows). */
+  const visibleWorld = useMemo(() => {
+    if (box.w <= 0 || box.h <= 0 || view.k <= 0) return undefined
+    const pxPerUnit = svgScale * view.k
+    const vx = VIEW_CENTER.x - box.w / (2 * svgScale)
+    const vy = VIEW_CENTER.y - box.h / (2 * svgScale)
+    return {
+      x: (vx - view.x) / view.k,
+      y: (vy - view.y) / view.k,
+      width: box.w / pxPerUnit,
+      height: box.h / pxPerUnit,
+    }
+  }, [box.w, box.h, view.x, view.y, view.k, svgScale])
   const nameFont = labelFont(svgScale, view.k)
+  /** Scale that keeps a symbol of `worldSize` map units at least `minPx` pixels on screen. */
+  const markScale = (worldSize: number, minPx: number): number =>
+    Math.max(1, minPx / Math.max(0.0001, worldSize * svgScale * view.k))
   // Scale bar: a round distance that measures 30–130 px on screen at the current zoom.
   const scaleBar = useMemo(() => {
     const pxPerKm = Math.max(0.0001, svgScale * view.k * mapData.unitsPerKm)
@@ -234,11 +411,35 @@ export function TwinMap({ atParam }: TwinMapProps) {
   // 22 (not 20) so the transparent hit circle measures a little over 40px
   // on screen, clearing the phone touch-target minimum.
   const hitRadius = 22 / Math.max(0.0001, svgScale * view.k)
+  // Zoom tiers: at the opening whole-network zoom only hubs carry names —
+  // interchanges, line termini and the busiest stations — and more names appear
+  // as the visitor zooms in, so phone screens never pile names over each other.
+  const labelStations = useMemo(() => {
+    const base = fitKRef.current > 0 ? fitKRef.current : view.k
+    const ratio = view.k / base
+    if (ratio >= 3.2) return stations
+    const termini = new Set<string>()
+    for (const line of getLines()) {
+      if (line.stations.length > 0) {
+        termini.add(line.stations[0].id)
+        termini.add(line.stations[line.stations.length - 1].id)
+      }
+    }
+    const ranked = [...stations].sort((a, b) => (b.passengers ?? 0) - (a.passengers ?? 0))
+    const topCount = ratio >= 1.6 ? 10 : 4
+    const keep = new Set(ranked.slice(0, topCount).map((s) => s.id))
+    return stations.filter((s) => s.interchange || termini.has(s.id) || keep.has(s.id))
+  }, [stations, view.k])
+  const labelBounds = visibleWorld ?? { x: vbX, y: vbY, width: vbW, height: vbH }
   const labels = useMemo(
-    () => placeStationLabels(stations, maxPassengers, nameFont, { x: vbX, y: vbY, width: vbW, height: vbH }),
-    [stations, maxPassengers, nameFont, vbX, vbY, vbW, vbH],
+    () => placeStationLabels(labelStations, maxPassengers, nameFont, labelBounds),
+    [labelStations, maxPassengers, nameFont, labelBounds],
   )
   const labelName = useMemo(() => new Map(stations.map((s) => [s.id, s.name])), [stations])
+  /** Night factor for the map veil: 0 in full day, 1 in full night. */
+  const night = nightFactorAt(sliderMinute / 60)
+  /** Next departures from the selected station, soonest first. */
+  const nextDepartures = selected === null ? [] : departuresAt(selected.id, new Date(atRef.current), 3)
 
   // `?at=` starts playback at that moment.
   useEffect(() => {
@@ -284,6 +485,14 @@ export function TwinMap({ atParam }: TwinMapProps) {
     for (const t of trains) {
       const el = trainEls.current.get(t.id)
       if (el !== undefined) el.setAttribute('transform', trainTransform(t))
+      // The trail follows the train in the same frame loop, through refs, so the
+      // comet stays glued to the car without a single React re-render.
+      const pair = trailPairs.current.get(t.id)
+      if (pair !== undefined) {
+        const [halo, core] = trailPoints(t)
+        pair.halo?.setAttribute('points', halo)
+        pair.core?.setAttribute('points', core)
+      }
     }
     // Follow mode: glide the wrapper group so the followed train stays at the centre
     // of the screen. Written through the ref, never through React state, so the
@@ -508,14 +717,18 @@ export function TwinMap({ atParam }: TwinMapProps) {
   // slider moved by script would never reach setTime. A plain DOM listener catches every
   // change, however it was made (drag, keyboard, or direct value assignment).
   useEffect(() => {
-    const el = sliderRef.current
-    if (el === null) return
-    const onNative = () => setTime(Number(el.value))
-    el.addEventListener('input', onNative)
-    el.addEventListener('change', onNative)
+    const els = [sliderRef.current, phoneSliderRef.current].filter((el): el is HTMLInputElement => el !== null)
+    const offs = els.map((el) => {
+      const onNative = () => setTime(Number(el.value))
+      el.addEventListener('input', onNative)
+      el.addEventListener('change', onNative)
+      return () => {
+        el.removeEventListener('input', onNative)
+        el.removeEventListener('change', onNative)
+      }
+    })
     return () => {
-      el.removeEventListener('input', onNative)
-      el.removeEventListener('change', onNative)
+      for (const off of offs) off()
     }
   }, [setTime])
 
@@ -538,6 +751,21 @@ export function TwinMap({ atParam }: TwinMapProps) {
         if (train !== undefined) el.setAttribute('transform', trainTransform(train))
       }
       trainRefCbs.current.set(id, cb)
+    }
+    return cb
+  }
+
+  /** Ref for one of a train's two trail strokes; the pair is created on first use. */
+  const getTrailRef = (id: string, slot: 'halo' | 'core') => {
+    const key = `${slot}:${id}`
+    let cb = trailRefCbs.current.get(key)
+    if (cb === undefined) {
+      cb = (el: SVGPolylineElement | null) => {
+        const pair = trailPairs.current.get(id) ?? { halo: null, core: null }
+        pair[slot] = el
+        trailPairs.current.set(id, pair)
+      }
+      trailRefCbs.current.set(key, cb)
     }
     return cb
   }
@@ -576,7 +804,7 @@ export function TwinMap({ atParam }: TwinMapProps) {
     else if (e.key === 'ArrowDown') setView((v) => ({ ...v, y: v.y - step }))
     else if (e.key === '+' || e.key === '=') zoomAround(VIEW_CENTER, 1.25)
     else if (e.key === '-' || e.key === '_') zoomAround(VIEW_CENTER, 1 / 1.25)
-    else if (e.key === 'Home' || e.key === '0') setView({ x: 0, y: 0, k: 1 })
+    else if (e.key === 'Home' || e.key === '0') setView(fitView(box, insetRef.current))
     else return
     e.preventDefault()
   }
@@ -615,15 +843,28 @@ export function TwinMap({ atParam }: TwinMapProps) {
               {layers.roads && (
                 <g>
                   {mapData.roads.map((road, i) => (
-                    <path
-                      key={i}
-                      d={road.d}
-                      fill="none"
-                      stroke="var(--c-ink-faint)"
-                      strokeOpacity={0.5}
-                      strokeWidth={road.class === 'major' ? 2.8 : road.class === 'primary' ? 1.8 : 1.1}
-                      strokeLinecap="round"
-                    />
+                    <g key={i}>
+                      {/* A darker, wider casing under every stroke so roads read as raised
+                          lines instead of flat grey sketches. The fill ink deepens with the
+                          road class, so the street grid has a value hierarchy like a real
+                          basemap instead of one flat grey sketch. */}
+                      <path
+                        d={road.d}
+                        fill="none"
+                        stroke="var(--c-ink-deep)"
+                        strokeOpacity={0.12}
+                        strokeWidth={(road.class === 'major' ? 2.8 : road.class === 'primary' ? 1.8 : 1.1) + 2}
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d={road.d}
+                        fill="none"
+                        stroke={road.class === 'secondary' ? 'var(--c-ink-faint)' : 'var(--c-ink-soft)'}
+                        strokeOpacity={road.class === 'major' ? 0.85 : road.class === 'primary' ? 0.6 : 0.42}
+                        strokeWidth={road.class === 'major' ? 2.8 : road.class === 'primary' ? 1.8 : 1.1}
+                        strokeLinecap="round"
+                      />
+                    </g>
                   ))}
                 </g>
               )}
@@ -631,12 +872,28 @@ export function TwinMap({ atParam }: TwinMapProps) {
                 <g>
                   {mapData.water.map((w, i) =>
                     w.kind === 'lake' ? (
-                      <path key={i} d={w.d} fill="var(--c-water)" />
+                      <path key={i} d={w.d} fill="var(--c-water)" stroke="var(--c-ink-faint)" strokeOpacity={0.22} strokeWidth={1.2} />
                     ) : (
                       <path key={i} d={w.d} fill="none" stroke="var(--c-water)" strokeWidth={3.2} strokeLinecap="round" />
                     ),
                   )}
                 </g>
+              )}
+              {/* Night veil over the basemap only: the metro lines, stations and
+                  labels stay bright so the map still reads after dark. The
+                  strength comes from --map-night-veil so the dark theme, which is
+                  already dim, does not go black. */}
+              {night > 0.02 && (
+                <rect
+                  data-testid="map-night"
+                  x={vbX - vbW}
+                  y={vbY - vbH}
+                  width={vbW * 3}
+                  height={vbH * 3}
+                  fill="#0a1330"
+                  style={{ opacity: `calc(var(--map-night-veil, 0.42) * ${night.toFixed(3)})` }}
+                  pointerEvents="none"
+                />
               )}
               {getLines().map((line) => (
                 <g key={line.id}>
@@ -674,20 +931,39 @@ export function TwinMap({ atParam }: TwinMapProps) {
               {layers.sensors && (
                 <g>
                   {mapData.sites.map((site) => (
-                    <rect
-                      key={site.id}
-                      x={site.x - 4}
-                      y={site.y - 4}
-                      width={8}
-                      height={8}
-                      fill="var(--c-warning)"
-                      transform={`rotate(45 ${site.x} ${site.y})`}
-                    />
+                    <g key={site.id} transform={`translate(${site.x} ${site.y}) scale(${markScale(8, MARK_MIN.sensor)})`}>
+                      <rect x={-4} y={-4} width={8} height={8} fill="var(--c-warning)" transform="rotate(45)" />
+                    </g>
                   ))}
                 </g>
               )}
               {layers.trains && (
                 <g>
+                  {/* The trail group sits under the car glyphs: a wide halo in the line
+                      colour and a bright core, so a moving train leaves a readable
+                      comet that shows where it came from and how fast it runs. */}
+                  {trainIds.map((t) => (
+                    <g key={`trail-${t.id}`} data-testid="train-trail" data-trail-id={t.id} pointerEvents="none">
+                      <polyline
+                        ref={getTrailRef(t.id, 'halo')}
+                        fill="none"
+                        stroke={getLine(t.line)?.color ?? 'var(--c-accent)'}
+                        strokeWidth={8.5}
+                        strokeOpacity={0.3}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <polyline
+                        ref={getTrailRef(t.id, 'core')}
+                        fill="none"
+                        stroke="var(--c-surface)"
+                        strokeWidth={2.6}
+                        strokeOpacity={0.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  ))}
                   {trainIds.map((t) => {
                     const live = lastTrains.current.find((tr) => tr.id === t.id)
                     return (
@@ -712,23 +988,26 @@ export function TwinMap({ atParam }: TwinMapProps) {
                       <circle cx={0} cy={0} r={hitRadius} fill="transparent" />
                       {/* A light car with a line-coloured roof stripe and a soft shadow, so
                           it reads as a vehicle and pops off its own track at every zoom.
-                          The nose points along the direction of travel. */}
-                      <rect x={-7.2} y={-2.2} width={16.8} height={7.2} rx={2.4} fill="var(--c-ink-deep)" opacity={0.18} />
-                      <rect
-                        x={-8.4}
-                        y={-3.6}
-                        width={16.8}
-                        height={7.2}
-                        rx={2.4}
-                        fill="var(--c-surface)"
-                        stroke="var(--c-ink)"
-                        strokeOpacity={0.85}
-                        strokeWidth={1.1}
-                      />
-                      <rect x={-8.4} y={-3.6} width={16.8} height={2.7} rx={2.2} fill={getLine(t.line)?.color ?? 'var(--c-accent)'} />
-                      <rect x={-6.4} y={0.3} width={3.4} height={2.4} rx={0.8} fill="var(--c-ink)" opacity={0.5} />
-                      <rect x={-0.9} y={0.3} width={3.4} height={2.4} rx={0.8} fill="var(--c-ink)" opacity={0.5} />
-                      <circle cx={7.3} cy={1.5} r={1} fill="var(--c-warning)" />
+                          The nose points along the direction of travel; the whole glyph is
+                          scaled up when zoomed far out so it never becomes a speck. */}
+                      <g transform={`scale(${markScale(16.8, MARK_MIN.train)})`}>
+                        <rect x={-7.2} y={-2.2} width={16.8} height={7.2} rx={2.4} fill="var(--c-ink-deep)" opacity={0.18} />
+                        <rect
+                          x={-8.4}
+                          y={-3.6}
+                          width={16.8}
+                          height={7.2}
+                          rx={2.4}
+                          fill="var(--c-surface)"
+                          stroke="var(--c-ink)"
+                          strokeOpacity={0.85}
+                          strokeWidth={1.1}
+                        />
+                        <rect x={-8.4} y={-3.6} width={16.8} height={2.7} rx={2.2} fill={getLine(t.line)?.color ?? 'var(--c-accent)'} />
+                        <rect x={-6.4} y={0.3} width={3.4} height={2.4} rx={0.8} fill="var(--c-ink)" opacity={0.5} />
+                        <rect x={-0.9} y={0.3} width={3.4} height={2.4} rx={0.8} fill="var(--c-ink)" opacity={0.5} />
+                        <circle cx={7.3} cy={1.5} r={1} fill="var(--c-warning)" />
+                      </g>
                     </g>
                     )
                   })}
@@ -758,19 +1037,23 @@ export function TwinMap({ atParam }: TwinMapProps) {
                         }}
                       >
                         <circle cx={s.x} cy={s.y} r={hitRadius} fill="transparent" />
-                        {arrivedStations.includes(s.id) && (
-                          <circle
-                            className="arrival-pulse"
-                            cx={s.x}
-                            cy={s.y}
-                            r={r + 3.5}
-                            fill="none"
-                            stroke={lineColor ?? 'var(--c-accent)'}
-                            strokeWidth={1.6}
-                          />
-                        )}
-                        {s.interchange && <circle cx={s.x} cy={s.y} r={r + 2.5} fill="none" stroke="var(--c-ink-soft)" strokeWidth={1.2} />}
-                        <circle cx={s.x} cy={s.y} r={r} fill="var(--c-accent)" fillOpacity={0.35 + 0.55 * ratio} stroke={lineColor ?? 'var(--c-ink-faint)'} strokeWidth={1.5} />
+                        {/* Station glyphs are scaled up when the map is zoomed far out, so a
+                            small station never collapses below MARK_MIN.station pixels. */}
+                        <g transform={`translate(${s.x} ${s.y}) scale(${markScale(r, MARK_MIN.station)})`}>
+                          {arrivedStations.includes(s.id) && (
+                            <circle
+                              className="arrival-pulse"
+                              cx={0}
+                              cy={0}
+                              r={r + 3.5}
+                              fill="none"
+                              stroke={lineColor ?? 'var(--c-accent)'}
+                              strokeWidth={1.6}
+                            />
+                          )}
+                          {s.interchange && <circle cx={0} cy={0} r={r + 2.5} fill="none" stroke="var(--c-ink-soft)" strokeWidth={1.2} />}
+                          <circle cx={0} cy={0} r={r} fill="var(--c-accent)" fillOpacity={0.35 + 0.55 * ratio} stroke={lineColor ?? 'var(--c-ink-faint)'} strokeWidth={1.5} />
+                        </g>
                       </g>
                     )
                   })}
@@ -805,23 +1088,32 @@ export function TwinMap({ atParam }: TwinMapProps) {
       </div>
 
       {/* Floating controls: layer chips on the left, view buttons on the right. */}
-      <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-wrap items-start gap-1.5 md:flex-nowrap md:justify-between">
-        <fieldset tabIndex={0} className="pointer-events-auto m-0 flex w-full min-w-0 flex-nowrap gap-1.5 overflow-x-auto border-0 p-0 md:w-auto md:flex-1">
+      <div ref={topBarRef} className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-wrap items-start gap-1.5 md:flex-nowrap md:justify-between">
+        <fieldset tabIndex={0} className="chip-scroll pointer-events-auto m-0 flex w-full min-w-0 flex-nowrap gap-1.5 overflow-x-auto border-0 p-0 md:w-auto md:flex-1">
           <legend className="sr-only">Map layers</legend>
-          {LAYER_DEFS.map(({ key, label }) => (
-            <label key={key} className={chipClass(layers[key])}>
+          {LAYER_DEFS.map(({ key, label, color }) => (
+            <label key={key} className={chipClass(layers[key])} style={{ ['--chip' as string]: color }}>
               <input
                 type="checkbox"
                 checked={layers[key]}
                 onChange={() => setLayers((l) => ({ ...l, [key]: !l[key] }))}
                 className={chipInputClass}
               />
+              <LayerGlyph layer={key} />
               {label}
             </label>
           ))}
         </fieldset>
         <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-1.5">
-          <SimBadge />
+          <button
+            type="button"
+            title={night > 0.5 ? 'Show 12:00, full day' : 'Show 21:30, night'}
+            aria-label={night > 0.5 ? 'Show the city in full day' : 'Show the city at night'}
+            onClick={() => setTime(night > 0.5 ? 720 : 1290)}
+            className={iconBtnClass}
+          >
+            {night > 0.5 ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+          </button>
           <button
             type="button"
             aria-label="Show train list"
@@ -848,7 +1140,7 @@ export function TwinMap({ atParam }: TwinMapProps) {
           <button
             type="button"
             aria-label="Reset view"
-            onClick={() => { cancelFollow(); setView({ x: 0, y: 0, k: 1 }) }}
+            onClick={() => { cancelFollow(); setView(fitView(box, insetRef.current)) }}
             className={iconBtnClass}
           >
             <Maximize size={16} aria-hidden="true" />
@@ -856,18 +1148,23 @@ export function TwinMap({ atParam }: TwinMapProps) {
         </div>
       </div>
 
-      <MapLegend />
-      <a
-        href="https://www.openstreetmap.org/copyright"
-        target="_blank"
-        rel="noreferrer"
-        className="absolute bottom-2 left-2 z-10 inline-flex min-h-10 items-center rounded-md border border-border bg-surface px-3 text-xs text-ink-soft hover:text-ink"
-      >
-        {mapData.credit}
-      </a>
+      {!isPhone && <MapLegend />}
+      {!isPhone && (
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noreferrer"
+          className="absolute bottom-2 left-2 z-10 inline-flex min-h-10 items-center rounded-md border border-border bg-surface px-3 text-xs text-ink-soft hover:text-ink"
+        >
+          {mapData.credit}
+        </a>
+      )}
 
       {/* Bottom centre: replay and service notices above the time controls. */}
-      <div className="pointer-events-none absolute inset-x-2 bottom-12 z-10 flex flex-col items-center gap-1.5 md:bottom-3">
+      <div ref={bottomBarRef} className="pointer-events-none absolute inset-x-2 bottom-[8.75rem] z-10 flex flex-col items-center gap-1.5 md:bottom-3">
+        {isPhone && !hintDismissed && (
+          <p className="pointer-events-none rounded-full bg-surface/85 px-3 py-1 text-xs text-ink-soft shadow-sm">Drag to pan, pinch to zoom.</p>
+        )}
         <div
           aria-label={`Scale: ${scaleBar.km} kilometres`}
           className="inline-flex items-center gap-1.5 rounded-full bg-surface/85 px-2.5 py-1 text-[10px] text-ink-soft shadow-sm sm:text-xs"
@@ -900,12 +1197,10 @@ export function TwinMap({ atParam }: TwinMapProps) {
             </button>
           </div>
         )}
-        {!hintDismissed && (
-          <p className="pointer-events-none rounded-full bg-surface/85 px-3 py-1 text-xs text-ink-soft shadow-sm">
-            <span className="hidden md:inline">Drag to pan, scroll to zoom.</span>
-            <span className="md:hidden">Drag to pan, pinch to zoom.</span>
-          </p>
+        {!isPhone && !hintDismissed && (
+          <p className="pointer-events-none rounded-full bg-surface/85 px-3 py-1 text-xs text-ink-soft shadow-sm">Drag to pan, scroll to zoom.</p>
         )}
+        {!isPhone && (
         <div className="pointer-events-auto flex w-full flex-nowrap items-center justify-center gap-1 rounded-xl border border-border bg-surface/95 px-2 py-1.5 shadow-sm md:gap-2 md:px-3 md:py-2 lg:max-w-2xl">
           <label htmlFor="map-time-slider" className="text-[10px] font-medium text-ink-soft sm:text-xs">Time</label>
           <span className="tnum w-10 text-center text-xs font-semibold text-ink sm:w-12" aria-hidden="true">{timeLabel}</span>
@@ -918,7 +1213,8 @@ export function TwinMap({ atParam }: TwinMapProps) {
             step={1}
             value={sliderMinute}
             onChange={(e) => setTime(Number(e.target.value))}
-            className="h-8 min-w-16 flex-1 cursor-pointer accent-accent sm:w-56 sm:flex-none"
+            style={{ background: trackFill(sliderMinute / 1439) }}
+            className="day-slider min-w-16 flex-1 cursor-pointer sm:w-56 sm:flex-none"
           />
           <Button variant={mode === 'playing' ? 'secondary' : 'primary'} size="sm" onClick={() => setMode('playing')}>
             <Play size={12} aria-hidden="true" /> <span className="hidden sm:inline">Play</span><span className="sr-only sm:hidden">Play</span>
@@ -941,7 +1237,56 @@ export function TwinMap({ atParam }: TwinMapProps) {
           </label>
           <Button variant={mode === 'live' ? 'primary' : 'secondary'} size="sm" onClick={goLive}>Live</Button>
         </div>
+        )}
       </div>
+
+      {/* Phones: the control strip wraps into tidy rows — time controls first, then legend and credit — so nothing is ever clipped off the edge. */}
+      {isPhone && (
+      <div className="pointer-events-none absolute inset-x-1 bottom-2 z-10 flex flex-wrap items-center gap-1.5">
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1 rounded-xl border border-border bg-surface/95 px-2 py-1.5 shadow-sm">
+          <label htmlFor="map-time-slider-p" className="text-[10px] font-medium text-ink-soft">Time</label>
+          <span className="tnum w-9 text-center text-xs font-semibold text-ink" aria-hidden="true">{timeLabel}</span>
+          <input
+            ref={phoneSliderRef}
+            id="map-time-slider-p"
+            type="range"
+            min={0}
+            max={1439}
+            step={1}
+            value={sliderMinute}
+            onChange={(e) => setTime(Number(e.target.value))}
+            style={{ background: trackFill(sliderMinute / 1439) }}
+            className="day-slider w-24 cursor-pointer"
+          />
+          <Button variant={mode === 'playing' ? 'secondary' : 'primary'} size="sm" aria-label="Play" onClick={() => setMode('playing')}>
+            <Play size={12} aria-hidden="true" />
+          </Button>
+          <Button variant={mode === 'playing' ? 'primary' : 'secondary'} size="sm" aria-label="Pause" onClick={() => setMode('paused')}>
+            <Pause size={12} aria-hidden="true" />
+          </Button>
+          <select
+            aria-label="Speed"
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value) as Speed)}
+            className="h-8 w-14 cursor-pointer rounded-lg border border-border-strong bg-surface px-1 text-xs text-ink"
+          >
+            <option value={1}>1x</option>
+            <option value={10}>10x</option>
+            <option value={60}>60x</option>
+          </select>
+          <Button variant={mode === 'live' ? 'primary' : 'secondary'} size="sm" onClick={goLive}>Live</Button>
+        </div>
+        <MapLegend className="shrink-0" />
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-10 shrink-0 items-center rounded-md border border-border bg-surface px-3 text-xs text-ink-soft hover:text-ink"
+        >
+          {mapData.credit}
+        </a>
+      </div>
+      )}
 
       {rosterOpen && (
         <div data-testid="train-roster" className="absolute left-3 top-14 z-20 w-64 max-w-[calc(100%-24px)] overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
@@ -966,14 +1311,16 @@ export function TwinMap({ atParam }: TwinMapProps) {
                     type="button"
                     aria-pressed={followId === t.id}
                     onClick={() => pickRosterTrain(t)}
-                    className={`flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${followId === t.id ? 'bg-accent-soft' : 'hover:bg-surface-2'}`}
+                    className={`flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${followId === t.id ? 'bg-accent-soft' : 'hover:bg-surface-2'}`}
                   >
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: getLine(t.line)?.color ?? 'var(--c-accent)' }} aria-hidden="true" />
-                    <span className="tnum shrink-0 font-semibold text-ink">{t.id}</span>
-                    <span className="ml-auto truncate text-ink-soft">
-                      {t.status === 'stopped'
-                        ? `At ${t.stationId === null ? '—' : labelName.get(t.stationId) ?? t.stationId}`
-                        : `to ${t.nextStationId === null ? '—' : labelName.get(t.nextStationId) ?? t.nextStationId}`}
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="tnum font-semibold text-ink">{t.id}</span>
+                      <span className="text-ink-soft">
+                        {t.status === 'stopped'
+                          ? `At ${t.stationId === null ? '—' : labelName.get(t.stationId) ?? t.stationId}`
+                          : `to ${t.nextStationId === null ? '—' : labelName.get(t.nextStationId) ?? t.nextStationId}`}
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -1016,6 +1363,21 @@ export function TwinMap({ atParam }: TwinMapProps) {
               <dd className="text-ink">{selected.interchange ? 'Yes' : 'No'}</dd>
             </div>
           </dl>
+          {nextDepartures.length > 0 && (
+            <div className="mt-2 border-t border-border pt-2">
+              <p className="text-sm text-ink-soft">Next departures</p>
+              <ul className="mt-1 flex flex-col gap-1 text-sm">
+                {nextDepartures.map((d, i) => (
+                  <li key={`${d.line}-${d.towards}-${d.time}-${i}`} className="flex justify-between gap-2">
+                    <span className="min-w-0 truncate text-ink">
+                      {getLine(d.line)?.name ?? d.line} → {d.towards}
+                    </span>
+                    <span className="tnum shrink-0 text-ink-soft">{formatIndiaTime(d.time)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <Link to={`/stations/${selected.id}`} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">
             Open station <ArrowRight size={14} aria-hidden="true" />
           </Link>
