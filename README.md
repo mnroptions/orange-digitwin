@@ -1,5 +1,7 @@
 # Orange DigiTwin
 
+**Live demo: https://nagpurdt.a100.taabi.org**
+
 A digital twin of the city of Nagpur and its metro, with a control room that shows simulated trains moving along the Orange and Aqua lines. Built as a monorepo: `packages/shared` (shared types, map data, simulation), `apps/api` (Hono + PostgreSQL/TimescaleDB backend), `apps/web` (React + Vite frontend).
 
 ## Simulated data
